@@ -7571,8 +7571,10 @@
     });
 
     // =========================================================================
-    // 10. MULTIPLAYER (PeerJS star topology, host-authoritative)
-    // Host peer id: nba-room-XXXX. Guests connect only to the host. Google STUN only, no TURN.
+    // 10. MULTIPLAYER (star topology, host-authoritative)
+    // Default transport: WebSocket relay (Cloudflare Worker + Durable Object, one object per room code).
+    // The relay only forwards frames; the host browser still simulates the whole game.
+    // Legacy PeerJS/WebRTC path (Google STUN, no TURN) only with ?p2p=1 — it fails on many networks.
     // =========================================================================
     const NET = {
       mode: 'solo',            // 'solo' | 'host' | 'guest'
@@ -7594,7 +7596,20 @@
     };
 
     const MAX_PLAYERS = 8;
-    const NET_TICK = 0.05; // 20 Hz
+    // Relay URL is filled in by build.py from relay_config.json. ?relay=ws://127.0.0.1:8787 overrides for local tests.
+    const NBA_RELAY_DEFAULT = 'wss://nextbot-arena-room.nextbot-arena.workers.dev';
+    const NET_QS = new URLSearchParams(location.search);
+    const NET_USE_P2P = NET_QS.get('p2p') === '1';
+    const NBA_RELAY_URL = (() => {
+      const o = NET_QS.get('relay') || '';
+      if (/^wss:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o) || /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o)) return o;
+      return NBA_RELAY_DEFAULT;
+    })();
+    // Send rates. Relay messages are metered (Durable Object free tier: 100k requests/day,
+    // incoming WS messages count 20:1), so the relay path runs slower than the old 20 Hz P2P path.
+    // 8 players: host 10/s + 7 guests x 8/s = 66 msg/s = 3.3 req/s, roughly 8 h of full-room play per UTC day.
+    const HOST_TICK = NET_USE_P2P ? 0.05 : 0.1;   // host world snapshot: 20 Hz P2P / 10 Hz relay
+    const GUEST_TICK = NET_USE_P2P ? 0.05 : 0.125; // guest player state: 20 Hz P2P / 8 Hz relay
     const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const PEER_OPTIONS = {
       debug: 1,
@@ -7620,6 +7635,8 @@
     };
     const netErrorText = (err) => {
       const type = err && err.type;
+      if (type === 'relay-unreachable') return 'Could not reach the room server. Check your internet connection and try again.';
+      if (type === 'relay-config') return 'Multiplayer server is not configured in this build.';
       if (type === 'browser-incompatible') return 'This browser does not support WebRTC multiplayer.';
       if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
         return 'Could not reach the PeerJS matchmaking server. Check your connection and try again.';
@@ -7635,8 +7652,170 @@
 
     const broadcast = (msg) => {
       if (NET.mode !== 'host') return;
+      // Relay: one frame up, the room fans it out (1 metered message instead of one per guest)
+      if (NET.peer && NET.peer.isRelay) {
+        if (NET.guests.size > 0) NET.peer.broadcast(msg);
+        return;
+      }
       for (const g of NET.guests.values()) safeSend(g.conn, msg);
     };
+
+    // --- WebSocket relay transport with a PeerJS-shaped API (so the host/guest game code is unchanged) ---
+    const RELAY_KEEPALIVE_MS = 25000; // only when idle; answered by the room's auto-response (no wake-up)
+    class RelayConn {
+      constructor(owner, id) {
+        this.owner = owner;
+        this.peer = id;
+        this.open = false;
+        this.h = {};
+      }
+      on(ev, fn) { (this.h[ev] || (this.h[ev] = [])).push(fn); return this; }
+      _emit(ev, a) { for (const fn of this.h[ev] || []) { try { fn(a); } catch (e) { console.error('[nba relay]', e); } } }
+      send(msg) { if (this.open) this.owner._sendTo(this, msg); }
+      close() { this.owner._closeConn(this); }
+    }
+    class RelayPeer {
+      constructor(id, _opts) {
+        this.isRelay = true;
+        this.destroyed = false;
+        this.h = {};
+        this.ws = null;
+        this.conns = new Map();
+        this.lastSend = 0;
+        this.ka = null;
+        const m = typeof id === 'string' ? id.match(/^nba-room-([A-Z0-9]{4})$/) : null;
+        if (m) {
+          this.role = 'host';
+          this._openSocket(m[1], 'host');
+        } else {
+          this.role = 'guest';
+          // Guests "open" immediately; the real socket opens in connect()
+          setTimeout(() => { if (!this.destroyed) this._emit('open', 'guest'); }, 0);
+        }
+      }
+      on(ev, fn) { (this.h[ev] || (this.h[ev] = [])).push(fn); return this; }
+      _emit(ev, a) { for (const fn of this.h[ev] || []) { try { fn(a); } catch (e) { console.error('[nba relay]', e); } } }
+      _err(type) { this._emit('error', { type }); }
+      _raw(str) {
+        if (!this.ws || this.ws.readyState !== 1) return;
+        try { this.ws.send(str); this.lastSend = performance.now(); } catch (err) { console.warn('[nba relay] send failed', err); }
+      }
+      _openSocket(code, role) {
+        if (!/^wss?:\/\//.test(NBA_RELAY_URL)) { setTimeout(() => this._err('relay-config'), 0); return; }
+        let ws;
+        try { ws = new WebSocket(`${NBA_RELAY_URL}/room/${code}?role=${role}`); } catch (_) {
+          setTimeout(() => this._err('relay-unreachable'), 0);
+          return;
+        }
+        this.ws = ws;
+        let opened = false;      // room said hello
+        let refused = false;     // room explicitly refused (taken / nohost / full)
+        ws.onmessage = (ev) => {
+          if (this.destroyed || typeof ev.data !== 'string') return;
+          const data = ev.data;
+          if (role === 'host' && data.charCodeAt(0) !== 123) { // "<guestId>|<json>"
+            const bar = data.indexOf('|');
+            const c = this.conns.get(data.slice(0, bar));
+            if (!c || !c.open) return;
+            let msg;
+            try { msg = JSON.parse(data.slice(bar + 1)); } catch (_) { return; }
+            c._emit('data', msg);
+            return;
+          }
+          let msg;
+          try { msg = JSON.parse(data); } catch (_) { return; }
+          if (!msg || typeof msg !== 'object') return;
+          if (typeof msg.sys === 'string') {
+            switch (msg.sys) {
+              case 'open':
+                opened = true;
+                if (role === 'host') this._emit('open', 'host');
+                else if (this.hostConn) { this.hostConn.open = true; this.hostConn._emit('open'); }
+                break;
+              case 'taken': refused = true; try { ws.close(1000); } catch (_) {} this._err('unavailable-id'); break;
+              case 'nohost': refused = true; try { ws.close(1000); } catch (_) {} this._err('peer-unavailable'); break;
+              case 'full':
+                refused = true;
+                try { ws.close(1000); } catch (_) {}
+                if (this.hostConn) this.hostConn._emit('data', { t: 'full' });
+                else this._err('relay-full');
+                break;
+              case 'conn': {
+                if (role !== 'host' || typeof msg.id !== 'string') break;
+                const c = new RelayConn(this, msg.id);
+                c.open = true;
+                this.conns.set(msg.id, c);
+                this._emit('connection', c);
+                break;
+              }
+              case 'gone': {
+                const c = this.conns.get(msg.id);
+                if (c) { this.conns.delete(msg.id); c.open = false; c._emit('close'); }
+                break;
+              }
+              case 'hostgone':
+              default:
+                break;
+            }
+            return;
+          }
+          if (role === 'guest' && this.hostConn && this.hostConn.open) this.hostConn._emit('data', msg);
+        };
+        ws.onclose = () => {
+          clearInterval(this.ka);
+          if (this.destroyed) return;
+          if (!opened) {
+            if (!refused) this._err('relay-unreachable');
+            return;
+          }
+          if (role === 'host') {
+            for (const c of [...this.conns.values()]) { c.open = false; c._emit('close'); }
+            this.conns.clear();
+            this._emit('relay-lost');
+          } else if (this.hostConn) {
+            const hc = this.hostConn;
+            if (hc.open) { hc.open = false; hc._emit('close'); }
+          }
+        };
+        ws.onerror = () => {}; // onclose follows and reports
+        this.ka = setInterval(() => {
+          if (performance.now() - this.lastSend > RELAY_KEEPALIVE_MS - 1000) this._raw('{"sys":"ping"}');
+        }, RELAY_KEEPALIVE_MS);
+      }
+      connect(hostPeerId) {
+        const m = String(hostPeerId).match(/^nba-room-([A-Z0-9]{4})$/);
+        const c = new RelayConn(this, 'host');
+        this.hostConn = c;
+        if (!m) { setTimeout(() => this._err('peer-unavailable'), 0); return c; }
+        this._openSocket(m[1], 'guest');
+        return c;
+      }
+      broadcast(msg) { this._raw(JSON.stringify({ to: '*', d: msg })); }
+      _sendTo(conn, msg) {
+        if (this.role === 'host') this._raw(JSON.stringify({ to: conn.peer, d: msg }));
+        else this._raw(JSON.stringify(msg));
+      }
+      _closeConn(conn) {
+        if (!conn.open) return;
+        conn.open = false;
+        if (this.role === 'host') {
+          this.conns.delete(conn.peer);
+          this._raw(JSON.stringify({ sys: 'close', id: conn.peer }));
+        } else if (this.ws) {
+          try { this.ws.close(1000, 'bye'); } catch (_) {}
+        }
+        conn._emit('close');
+      }
+      reconnect() {}
+      destroy() {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        clearInterval(this.ka);
+        if (this.ws) { try { this.ws.close(1000, 'bye'); } catch (_) {} }
+        this.conns.clear();
+      }
+    }
+    const PeerImpl = () => (NET_USE_P2P ? window.Peer : RelayPeer);
 
     const getMySlot = () => {
       if (NET.mode === 'solo') return 0;
@@ -7758,7 +7937,7 @@
           this.shadow.visible = false;
           return;
         }
-        // Short horizontal dead-reckoning between 20 Hz packets, then smooth toward it
+        // Short horizontal dead-reckoning between 8-20 Hz packets, then smooth toward it
         if (this.sinceUpdate < 0.25) {
           this.target.x += this.vel.x * dt;
           this.target.z += this.vel.z * dt;
@@ -8137,16 +8316,22 @@
 
     // --- Host: room lifecycle ---
     const startHosting = (name, attempt = 0) => {
-      if (typeof window.Peer !== 'function') {
+      if (NET_USE_P2P && typeof window.Peer !== 'function') {
         setMenuStatus('Multiplayer library failed to load (lib/peerjs.min.js).', true);
         return;
       }
       const code = makeRoomCode();
       NET.connecting = true;
       setMenuStatus(`Opening room ${code}…`);
-      const peer = new window.Peer(`nba-room-${code}`, PEER_OPTIONS);
+      const Impl = PeerImpl();
+      const peer = new Impl(`nba-room-${code}`, PEER_OPTIONS);
       NET.peer = peer;
       let opened = false;
+
+      peer.on('relay-lost', () => {
+        if (NET.peer !== peer) return;
+        leaveRoom('Lost the connection to the room server. Host a new room to keep playing.');
+      });
 
       peer.on('open', () => {
         if (NET.peer !== peer) return;
@@ -8290,13 +8475,14 @@
 
     // --- Guest: joining + applying host state ---
     const startJoining = (name, code) => {
-      if (typeof window.Peer !== 'function') {
+      if (NET_USE_P2P && typeof window.Peer !== 'function') {
         setMenuStatus('Multiplayer library failed to load (lib/peerjs.min.js).', true);
         return;
       }
       NET.connecting = true;
       setMenuStatus(`Connecting to room ${code}…`);
-      const peer = new window.Peer(PEER_OPTIONS);
+      const Impl = PeerImpl();
+      const peer = new Impl(PEER_OPTIONS);
       NET.peer = peer;
       NET.myName = name;
       let welcomed = false;
@@ -8304,9 +8490,11 @@
       const failTimer = setTimeout(() => {
         if (!welcomed && NET.peer === peer) {
           teardownNet();
-          setMenuStatus('Could not reach that room. Check the code — or one of your networks may block direct (peer-to-peer) connections.', true);
+          setMenuStatus(NET_USE_P2P
+            ? 'Could not reach that room. Check the code — or one of your networks may block direct (peer-to-peer) connections.'
+            : 'The room server did not answer in time. Check your internet connection and try again.', true);
         }
-      }, 15000);
+      }, NET_USE_P2P ? 15000 : 10000);
 
       peer.on('open', () => {
         if (NET.peer !== peer) return;
@@ -8609,7 +8797,7 @@
       teardownNet();
     });
 
-    // 20 Hz network tick (driven by requestAnimationFrame — the host must keep the tab visible)
+    // Network tick (10 Hz host / 8 Hz guest on the relay; driven by requestAnimationFrame — the host must keep the tab visible)
     const netTick = (dt) => {
       NET.sendAcc += dt;
       if (NET.mode === 'host') {
@@ -8617,13 +8805,13 @@
           powerUps.dirty = false;
           broadcast({ t: 'ev', k: 'pu_sync', items: powerUps.serialize() });
         }
-        if (NET.sendAcc >= NET_TICK) {
-          NET.sendAcc = Math.min(NET.sendAcc - NET_TICK, NET_TICK);
+        if (NET.sendAcc >= HOST_TICK) {
+          NET.sendAcc = Math.min(NET.sendAcc - HOST_TICK, HOST_TICK);
           if (NET.guests.size > 0) broadcast(buildWorldSnapshot());
         }
       } else if (NET.mode === 'guest') {
-        if (NET.sendAcc >= NET_TICK) {
-          NET.sendAcc = Math.min(NET.sendAcc - NET_TICK, NET_TICK);
+        if (NET.sendAcc >= GUEST_TICK) {
+          NET.sendAcc = Math.min(NET.sendAcc - GUEST_TICK, GUEST_TICK);
           if (!NET.spectating && !inMainMenu) safeSend(NET.hostConn, { t: 'ps', ...playerStateOfController() });
         }
       }
@@ -8818,6 +9006,8 @@
     // Read-only debug snapshot for smoke tests / the browser console: window.__nbaDebug()
     window.__nbaDebug = () => ({
       mode: NET.mode,
+      transport: NET_USE_P2P ? 'p2p' : 'relay',
+      relay: NBA_RELAY_URL,
       code: NET.code,
       myId: NET.myId,
       phase: gamePhase,
