@@ -1,4 +1,61 @@
 {
-  "bots": [],
-  "audio": []
+  "bots": [
+    {
+      "id": "nextbot_conductor.png",
+      "name": "Nextbot Conductor",
+      "file": "nextbot_conductor.png"
+    },
+    {
+      "id": "nextbot_glowface.png",
+      "name": "Nextbot Glowface",
+      "file": "nextbot_glowface.png"
+    },
+    {
+      "id": "nextbot_grillz.png",
+      "name": "Nextbot Grillz",
+      "file": "nextbot_grillz.png"
+    },
+    {
+      "id": "nextbot_jersey52.png",
+      "name": "Nextbot Jersey52",
+      "file": "nextbot_jersey52.png"
+    },
+    {
+      "id": "nextbot_pig.png",
+      "name": "Nextbot Pig",
+      "file": "nextbot_pig.png"
+    },
+    {
+      "id": "nextbot_rabbit.png",
+      "name": "Nextbot Rabbit",
+      "file": "nextbot_rabbit.png"
+    },
+    {
+      "id": "nextbot_redhair.png",
+      "name": "Nextbot Redhair",
+      "file": "nextbot_redhair.png"
+    },
+    {
+      "id": "nextbot_rock_pancakes.png",
+      "name": "Nextbot Rock Pancakes",
+      "file": "nextbot_rock_pancakes.png"
+    },
+    {
+      "id": "nextbot_spongebob.png",
+      "name": "Nextbot Spongebob",
+      "file": "nextbot_spongebob.png"
+    },
+    {
+      "id": "nextbot_tiger.png",
+      "name": "Nextbot Tiger",
+      "file": "nextbot_tiger.png"
+    }
+  ],
+  "audio": [
+    {
+      "id": "all_of_the_lights_full.mp3",
+      "name": "All Of The Lights Full",
+      "file": "all_of_the_lights_full.mp3"
+    }
+  ]
 }
