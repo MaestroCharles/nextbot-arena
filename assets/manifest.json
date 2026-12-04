@@ -101,6 +101,11 @@
       "file": "nextbot_rock_pancakes.png"
     },
     {
+      "id": "nextbot_rock_silence.webp",
+      "name": "Nextbot Rock Silence",
+      "file": "nextbot_rock_silence.webp"
+    },
+    {
       "id": "nextbot_round_pepe.webp",
       "name": "Nextbot Round Pepe",
       "file": "nextbot_round_pepe.webp"
@@ -124,6 +129,16 @@
       "id": "nextbot_tiger.png",
       "name": "Nextbot Tiger",
       "file": "nextbot_tiger.png"
+    },
+    {
+      "id": "nextbot_triple_h.webp",
+      "name": "Nextbot Triple H",
+      "file": "nextbot_triple_h.webp"
+    },
+    {
+      "id": "nextbot_trump_grillz.webp",
+      "name": "Nextbot Trump Grillz",
+      "file": "nextbot_trump_grillz.webp"
     },
     {
       "id": "nextbot_uncle_rob_trucker.webp",
