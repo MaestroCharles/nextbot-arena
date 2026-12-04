@@ -188,6 +188,11 @@
       "file": "nextbot_homelander.mp3"
     },
     {
+      "id": "nextbot_jersey52.mp3",
+      "name": "Nextbot Jersey52",
+      "file": "nextbot_jersey52.mp3"
+    },
+    {
       "id": "nextbot_jocko_willink.mp3",
       "name": "Nextbot Jocko Willink",
       "file": "nextbot_jocko_willink.mp3"
@@ -201,6 +206,16 @@
       "id": "nextbot_keys_keys_keys.mp3",
       "name": "Nextbot Keys Keys Keys",
       "file": "nextbot_keys_keys_keys.mp3"
+    },
+    {
+      "id": "nextbot_lospollos_hamster.mp3",
+      "name": "Nextbot Lospollos Hamster",
+      "file": "nextbot_lospollos_hamster.mp3"
+    },
+    {
+      "id": "nextbot_mini_billy_butcher.mp3",
+      "name": "Nextbot Mini Billy Butcher",
+      "file": "nextbot_mini_billy_butcher.mp3"
     },
     {
       "id": "nextbot_pig.mp3",
@@ -223,6 +238,11 @@
       "file": "nextbot_rabbit.mp3"
     },
     {
+      "id": "nextbot_redhair.mp3",
+      "name": "Nextbot Redhair",
+      "file": "nextbot_redhair.mp3"
+    },
+    {
       "id": "nextbot_rock_pancakes.mp3",
       "name": "Nextbot Rock Pancakes",
       "file": "nextbot_rock_pancakes.mp3"
@@ -236,6 +256,16 @@
       "id": "nextbot_social_credit_scream.mp3",
       "name": "Nextbot Social Credit Scream",
       "file": "nextbot_social_credit_scream.mp3"
+    },
+    {
+      "id": "nextbot_spongebob.mp3",
+      "name": "Nextbot Spongebob",
+      "file": "nextbot_spongebob.mp3"
+    },
+    {
+      "id": "nextbot_tiger.mp3",
+      "name": "Nextbot Tiger",
+      "file": "nextbot_tiger.mp3"
     },
     {
       "id": "nextbot_uncle_rob_trucker.mp3",
