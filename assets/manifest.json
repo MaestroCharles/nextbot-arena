@@ -248,6 +248,11 @@
       "file": "nextbot_rock_pancakes.mp3"
     },
     {
+      "id": "nextbot_rock_silence.mp3",
+      "name": "Nextbot Rock Silence",
+      "file": "nextbot_rock_silence.mp3"
+    },
+    {
       "id": "nextbot_round_pepe.mp3",
       "name": "Nextbot Round Pepe",
       "file": "nextbot_round_pepe.mp3"
