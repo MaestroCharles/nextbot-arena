@@ -669,8 +669,7 @@
 
     .menu-field[hidden] { display: none; }
 
-    .menu-field input,
-    .menu-field select {
+    .menu-field input {
       width: 100%;
       padding: 10px 12px;
       border-radius: 1px;
@@ -684,29 +683,79 @@
       outline: none;
     }
 
-    .menu-field select {
-      padding-right: 32px;
-      letter-spacing: 0.04em;
-      text-transform: none;
+    .menu-field input:focus { border-color: #dc2626; }
+
+    .bot-pick-launch {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      max-width: 260px;
+      margin-bottom: 12px;
+      padding: 6px 10px;
+      border-radius: 1px;
+      border: 1px solid rgba(168, 156, 138, 0.3);
+      border-left: 3px solid rgba(185, 28, 28, 0.7);
+      background: rgba(10, 10, 13, 0.9);
+      color: #f0e8dc;
+      font-family: var(--font-body);
+      text-align: left;
       cursor: pointer;
-      appearance: none;
-      background-image:
-        linear-gradient(45deg, transparent 50%, #a89f92 50%),
-        linear-gradient(135deg, #a89f92 50%, transparent 50%);
-      background-position: calc(100% - 18px) calc(50% - 2px), calc(100% - 13px) calc(50% - 2px);
-      background-size: 5px 5px, 5px 5px;
-      background-repeat: no-repeat;
     }
 
-    .menu-field input:focus,
-    .menu-field select:focus { border-color: #dc2626; }
-    .menu-field select:disabled { opacity: 0.45; cursor: default; }
+    .bot-pick-launch:hover { border-color: #dc2626; }
+    .bot-pick-launch:disabled { opacity: 0.45; cursor: default; }
+    .bot-pick-launch[hidden] { display: none; }
 
-    #field-bot-pick { max-width: 260px; margin-bottom: 14px; }
+    .bot-pick-launch-thumb {
+      width: 42px;
+      height: 42px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #07080c;
+      color: #e4dcd0;
+      font-family: var(--font-title);
+      font-size: 18px;
+      letter-spacing: 0.08em;
+      overflow: hidden;
+    }
 
-    .menu-bot-note {
+    .bot-pick-launch-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .bot-pick-launch-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .bot-pick-kicker {
+      font-size: 10px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #8b8276;
+    }
+
+    #bot-pick-label {
+      font-size: 14px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .menu-bot-note,
+    .menu-bot-hint {
       max-width: 260px;
-      margin: -6px 0 14px;
+      margin: -4px 0 12px;
       font-family: var(--font-type);
       font-size: 12px;
       line-height: 1.4;
@@ -715,6 +764,83 @@
     }
 
     .menu-bot-note[hidden] { display: none; }
+
+    .menu-actions.menu-bot-screen { max-width: min(540px, 100%); }
+
+    #main-menu-overlay.choosing .menu-content { max-width: min(560px, 100%); }
+
+    .bot-pick-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      max-height: min(48vh, 460px);
+      overflow: auto;
+      padding-right: 2px;
+    }
+
+    .bot-pick-tile {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      padding: 4px;
+      border-radius: 1px;
+      border: 1px solid rgba(168, 156, 138, 0.28);
+      border-left: 3px solid rgba(168, 156, 138, 0.45);
+      background: rgba(10, 10, 13, 0.9);
+      color: #c8bfb2;
+      font-family: var(--font-body);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .bot-pick-tile:hover { border-color: rgba(185, 28, 28, 0.55); color: #f0e8dc; }
+
+    .bot-pick-tile.is-on {
+      border-color: rgba(185, 28, 28, 0.8);
+      border-left-color: #dc2626;
+      background: rgba(74, 12, 15, 0.88);
+      color: #f0e8dc;
+    }
+
+    .bot-pick-tile img,
+    .bot-pick-random-mark {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
+      background: #07080c;
+      display: block;
+    }
+
+    .bot-pick-random-mark {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-title);
+      font-size: 22px;
+      letter-spacing: 0.12em;
+      color: #e4dcd0;
+    }
+
+    .bot-pick-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 0 2px 2px;
+    }
+
+    @media (max-width: 420px) {
+      .bot-pick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (min-width: 800px) {
+      #main-menu-overlay.choosing .bot-pick-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
     #input-room-code { text-transform: uppercase; letter-spacing: 0.4em; }
 
     .menu-net-status {
@@ -1381,8 +1507,8 @@
       .menu-divider { margin-bottom: 10px; }
       .menu-actions { gap: 8px; }
       .btn-menu-primary, .btn-menu-secondary { padding-top: 8px; padding-bottom: 8px; }
-      .menu-field input, .menu-field select { padding-top: 7px; padding-bottom: 7px; }
-      #field-bot-pick { margin-bottom: 8px; }
+      .menu-field input { padding-top: 7px; padding-bottom: 7px; }
+      .bot-pick-grid { max-height: 34vh; }
     }
 
     @media (max-width: 680px) {
@@ -1551,8 +1677,9 @@
         padding-bottom: 48px;
       }
       .menu-actions,
-      #field-bot-pick,
-      .menu-bot-note {
+      .bot-pick-launch,
+      .menu-bot-note,
+      .menu-bot-hint {
         max-width: 100%;
       }
     }
@@ -1568,13 +1695,14 @@
       <h1 class="menu-title">Nextbot<br/>Arena</h1>
       <div class="menu-divider"></div>
       <p class="menu-subtitle">Survive as long as you can. The robot is faster and smarter than you.</p>
-      <label class="menu-field" id="field-bot-pick">
-        <span>Nextbot</span>
-        <select id="select-bot-pick">
-          <option value="">Random</option>
-        </select>
-      </label>
-      <p class="menu-bot-note" id="menu-bot-note" hidden>The host chooses the nextbot.</p>
+      <button class="bot-pick-launch" id="btn-open-bot-pick" type="button">
+        <span class="bot-pick-launch-thumb" id="bot-pick-thumb" aria-hidden="true">?</span>
+        <span class="bot-pick-launch-copy">
+          <span class="bot-pick-kicker">Nextbot</span>
+          <span id="bot-pick-label">Random</span>
+        </span>
+      </button>
+      <p class="menu-bot-note" id="menu-bot-note" hidden>The host chooses the first nextbot.</p>
       <div class="menu-actions" id="menu-actions-main">
         <button class="btn-menu-primary" id="btn-solo" type="button">Solo</button>
         <button class="btn-menu-primary" id="btn-host-room" type="button">Host Room</button>
@@ -1594,6 +1722,12 @@
         <div class="menu-net-status" id="menu-net-status" aria-live="polite"></div>
         <button class="btn-menu-primary" id="btn-net-go" type="button">Open Room</button>
         <button class="btn-menu-secondary" id="btn-net-back" type="button">Back</button>
+      </div>
+      <div class="menu-actions menu-bot-screen" id="menu-bot-screen" hidden>
+        <div class="menu-net-title">Choose Nextbot</div>
+        <p class="menu-bot-hint">The first one uses this face. Each one after gets its own.</p>
+        <div class="bot-pick-grid" id="bot-pick-grid" role="group" aria-label="Nextbot faces"></div>
+        <button class="btn-menu-secondary" id="btn-bot-pick-back" type="button">Back</button>
       </div>
     </div>
   </div>
@@ -5560,6 +5694,7 @@
       }
 
       dispose() {
+        this._dead = true;
         this.scene.remove(this.rig.root);
         this.scene.remove(this.blobShadow);
         this.scene.remove(this.pathLine);
@@ -6526,15 +6661,15 @@
 
     const spawnSecondaryNextbot = (minuteMark, silent = false) => {
       const secRig = new NextbotBillboardRig(defaultNextbotTex, false);
-      if (lastCustomBotImage) {
-        secRig.setCustomImageElement(lastCustomBotImage);
-      }
       scene.add(secRig.root);
       const secBot = new NextbotController(scene, secRig, physics, particles, navGraph, false);
       // Stagger corner rank so secondary Nextbots don't stack on top of each other
       secBot.respawnFarFrom(NET.mode === 'host' ? getAliveCentroid() : controller.position, 0.5, secondaryChasers.length % 4);
       secondaryChasers.push(secBot);
+      // Host and solo roll a face here. Guests wait for the face id on the world snapshot.
+      if (NET.mode !== 'guest') assignBotFace(secBot, rollBotFace());
       if (!silent) showBanner(`${minuteMark}:00 — ANOTHER ONE HAS ENTERED`, 2800, true);
+      return secBot;
     };
     const powerUps = new PowerUpManager(scene, particles, chaseAudio, world.powerUpSpawns);
 
@@ -6606,7 +6741,7 @@
         }
       },
       // Uniform over every loaded entry except the one just used (no immediate repeat).
-      // Long-run each id is equally likely. A menu id, when it is still in the library, replaces the bot draw only.
+      // Long-run each id is equally likely. A menu id, when it is still in the library, replaces the draw.
       _pickFrom(list, last) {
         if (list.length === 0) return null;
         if (list.length === 1) return list[0].id;
@@ -6654,14 +6789,56 @@
       img.src = url;
     });
 
-    const setBotImage = (img) => {
-      lastCustomBotImage = img;
-      if (img) {
-        chaserRig.setCustomImageElement(img);
-        for (const sec of secondaryChasers) sec.rig.setCustomImageElement(img);
-      } else {
-        chaserRig.resetToTexture(defaultNextbotTex);
-        for (const sec of secondaryChasers) sec.rig.resetToTexture(defaultNextbotTex);
+    // Later nextbots always roll their own face, even if the menu picked the first one.
+    // Skip faces already on the field while any other picture is left.
+    const rollBotFace = () => {
+      const used = new Set();
+      if (chaser.faceId) used.add(chaser.faceId);
+      for (const sec of secondaryChasers) if (sec.faceId) used.add(sec.faceId);
+      const open = MediaLibrary.bots.filter((e) => !used.has(e.id));
+      const pool = open.length ? open : MediaLibrary.bots;
+      const id = MediaLibrary._pickFrom(pool, open.length ? null : MediaLibrary.lastBot);
+      MediaLibrary.lastBot = id;
+      return id;
+    };
+
+    // Load one manifest id onto one rig. Later calls with the same id do not reload.
+    const assignBotFace = async (bot, id) => {
+      const faceId = typeof id === 'string' && id ? id : null;
+      if (!bot || bot._dead || bot.faceId === faceId) return;
+      bot.faceId = faceId;
+      const token = (bot._faceToken = (bot._faceToken || 0) + 1);
+      const entry = MediaLibrary.find('bots', faceId);
+      if (!entry) {
+        bot.rig.resetToTexture(defaultNextbotTex);
+        if (bot === chaser) {
+          lastCustomBotImage = null;
+          if (faceId) {
+            mediaStatus.botFailed = true;
+            updateMediaLabels();
+          }
+        }
+        return;
+      }
+      try {
+        const img = libraryImageCache.get(entry.id) || await loadLibraryImage(entry.url);
+        libraryImageCache.set(entry.id, img);
+        if (bot._dead || bot._faceToken !== token) return;
+        bot.rig.setCustomImageElement(img);
+        if (bot === chaser) {
+          lastCustomBotImage = img;
+          mediaStatus.botFailed = false;
+          updateMediaLabels();
+        }
+      } catch (err) {
+        console.warn('[nba] bot image failed, using procedural portrait', err);
+        if (bot._dead || bot._faceToken !== token) return;
+        bot.rig.resetToTexture(defaultNextbotTex);
+        if (bot === chaser) {
+          lastCustomBotImage = null;
+          mediaStatus.botFailed = true;
+          updateMediaLabels();
+        }
       }
     };
 
@@ -6676,25 +6853,13 @@
       mediaStatus = { botFailed: false, audioFailed: false };
       updateMediaLabels();
 
-      const botEntry = MediaLibrary.find('bots', currentMedia.bot);
       const audioEntry = MediaLibrary.find('audio', currentMedia.audio);
 
       const imageTask = (async () => {
-        if (!botEntry) {
-          setBotImage(null);
-          return;
-        }
-        try {
-          const img = libraryImageCache.get(botEntry.id) || await loadLibraryImage(botEntry.url);
-          libraryImageCache.set(botEntry.id, img);
-          if (token === mediaToken) setBotImage(img);
-        } catch (err) {
-          console.warn('[nba] bot image failed, using procedural portrait', err);
-          if (token === mediaToken) {
-            mediaStatus.botFailed = true;
-            setBotImage(null);
-          }
-        }
+        // Primary only. Extra nextbots keep the faces they rolled when they spawned.
+        await assignBotFace(chaser, currentMedia.bot);
+        if (token !== mediaToken) return;
+        updateMediaLabels();
       })();
 
       const audioTask = (async () => {
@@ -7330,8 +7495,15 @@
     const inputRoomCode = document.getElementById('input-room-code');
     const fieldRoomCode = document.getElementById('field-room-code');
     const menuNetStatus = document.getElementById('menu-net-status');
-    const selectBotPick = document.getElementById('select-bot-pick');
+    const btnOpenBotPick = document.getElementById('btn-open-bot-pick');
+    const botPickThumb = document.getElementById('bot-pick-thumb');
+    const botPickLabel = document.getElementById('bot-pick-label');
+    const menuBotScreen = document.getElementById('menu-bot-screen');
+    const botPickGrid = document.getElementById('bot-pick-grid');
+    const btnBotPickBack = document.getElementById('btn-bot-pick-back');
     const menuBotNote = document.getElementById('menu-bot-note');
+    let chosenBotId = null;
+    let botScreenReturn = 'main';
     const btnNetGo = document.getElementById('btn-net-go');
     const btnNetBack = document.getElementById('btn-net-back');
     const btnSolo = document.getElementById('btn-solo');
@@ -7345,32 +7517,84 @@
       btnNetGo.disabled = Boolean(NET.connecting);
     };
 
-    // Empty select = random. A manifest id forces that face for solo and for the host.
-    // Guests never send this; they render the bot id already on welcome / reset.
-    const selectedBotId = () => {
-      const id = selectBotPick ? selectBotPick.value : '';
-      return id || null;
+    // Null = Random. A manifest id is the first nextbot only. Guests follow the host's ids.
+    const botFaceLabel = (bot) => {
+      const raw = bot && bot.name ? String(bot.name) : '';
+      return raw.replace(/^nextbot\s+/i, '').trim() || raw || 'Face';
+    };
+
+    const selectedBotId = () => (chosenBotId && MediaLibrary.find('bots', chosenBotId) ? chosenBotId : null);
+
+    const syncBotPickSummary = () => {
+      const id = selectedBotId();
+      const entry = id ? MediaLibrary.find('bots', id) : null;
+      if (botPickLabel) botPickLabel.textContent = entry ? botFaceLabel(entry) : 'Random';
+      if (botPickThumb) {
+        botPickThumb.replaceChildren();
+        if (entry) {
+          const img = document.createElement('img');
+          img.alt = '';
+          img.src = entry.url;
+          botPickThumb.appendChild(img);
+        } else {
+          botPickThumb.textContent = '?';
+        }
+      }
+      if (!botPickGrid) return;
+      const current = id || '';
+      for (const tile of botPickGrid.querySelectorAll('.bot-pick-tile')) {
+        const on = (tile.dataset.id || '') === current;
+        tile.classList.toggle('is-on', on);
+        tile.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
     };
 
     const fillBotPicker = () => {
-      if (!selectBotPick) return;
-      const previous = selectBotPick.value;
-      while (selectBotPick.options.length > 1) selectBotPick.remove(1);
-      for (const bot of MediaLibrary.bots) {
-        const opt = document.createElement('option');
-        opt.value = bot.id;
-        opt.textContent = bot.name;
-        selectBotPick.appendChild(opt);
-      }
-      if ([...selectBotPick.options].some((opt) => opt.value === previous)) selectBotPick.value = previous;
+      if (!botPickGrid) return;
+      botPickGrid.replaceChildren();
+      const addTile = (id, label, url) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'bot-pick-tile';
+        tile.dataset.id = id;
+        tile.setAttribute('aria-pressed', 'false');
+        if (url) {
+          const img = document.createElement('img');
+          img.alt = label;
+          img.decoding = 'async';
+          img.src = url;
+          tile.appendChild(img);
+        } else {
+          const mark = document.createElement('span');
+          mark.className = 'bot-pick-random-mark';
+          mark.textContent = '?';
+          tile.appendChild(mark);
+        }
+        const name = document.createElement('span');
+        name.className = 'bot-pick-name';
+        name.textContent = label;
+        tile.appendChild(name);
+        botPickGrid.appendChild(tile);
+      };
+      addTile('', 'Random', '');
+      for (const bot of MediaLibrary.bots) addTile(bot.id, botFaceLabel(bot), bot.url);
+      if (chosenBotId && !MediaLibrary.find('bots', chosenBotId)) chosenBotId = null;
+      syncBotPickSummary();
     };
 
     function showMenuPanel(which, keepStatus = false) {
       const isNet = which === 'host' || which === 'join';
-      menuActionsMain.hidden = isNet;
+      const isBots = which === 'bots';
+      menuActionsMain.hidden = isNet || isBots;
       menuNetPanel.hidden = !isNet;
-      if (selectBotPick) selectBotPick.disabled = which === 'join';
+      if (menuBotScreen) menuBotScreen.hidden = !isBots;
+      if (btnOpenBotPick) {
+        btnOpenBotPick.hidden = isBots;
+        btnOpenBotPick.disabled = which === 'join';
+      }
       if (menuBotNote) menuBotNote.hidden = which !== 'join';
+      mainMenuOverlay.classList.toggle('choosing', isBots);
+      if (isBots) return;
       if (!isNet) return;
       menuNetMode = which;
       menuNetTitle.textContent = which === 'host' ? 'Host a Room' : 'Join a Room';
@@ -7408,6 +7632,31 @@
       if (NET.connecting || NET.peer) teardownNet();
       showMenuPanel('main');
     });
+
+    if (btnOpenBotPick) {
+      btnOpenBotPick.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (btnOpenBotPick.disabled) return;
+        botScreenReturn = menuNetPanel.hidden ? 'main' : menuNetMode;
+        showMenuPanel('bots');
+      });
+    }
+
+    if (btnBotPickBack) {
+      btnBotPickBack.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showMenuPanel(botScreenReturn, true);
+      });
+    }
+
+    if (botPickGrid) {
+      botPickGrid.addEventListener('click', (e) => {
+        const tile = e.target.closest('.bot-pick-tile');
+        if (!tile || !botPickGrid.contains(tile)) return;
+        chosenBotId = tile.dataset.id || null;
+        syncBotPickSummary();
+      });
+    }
 
     const submitNetForm = () => {
       if (NET.connecting) return;
@@ -8356,6 +8605,8 @@
       r2(bot.position.x), r2(bot.position.y), r2(bot.position.z),
       r2(bot.velocity.x), r2(bot.velocity.y), r2(bot.velocity.z),
       bot.grounded ? 1 : 0, bot.graceTimer > 0 ? 1 : 0,
+      // Face id rides along so each nextbot stays distinct. Older clients ignore the extra slot.
+      bot.faceId || '',
     ];
 
     const buildWorldSnapshot = () => {
@@ -8729,8 +8980,24 @@
         while (secondaryChasers.length < wantSecondaries) spawnSecondaryNextbot(0, true);
         while (secondaryChasers.length > wantSecondaries) secondaryChasers.pop().dispose();
         guestSetBotTarget(chaser, msg.b[0]);
-        for (let i = 0; i < secondaryChasers.length; i++) guestSetBotTarget(secondaryChasers[i], msg.b[i + 1]);
+        applySnapshotFace(chaser, msg.b[0]);
+        for (let i = 0; i < secondaryChasers.length; i++) {
+          guestSetBotTarget(secondaryChasers[i], msg.b[i + 1]);
+          applySnapshotFace(secondaryChasers[i], msg.b[i + 1]);
+        }
       }
+    };
+
+    // Index 8 is the manifest face id. Missing means an older host; keep the round's primary picture.
+    const applySnapshotFace = (bot, a) => {
+      if (!Array.isArray(a) || a.length < 9 || typeof a[8] !== 'string') {
+        if (!bot.faceId && lastCustomBotImage) {
+          bot.rig.setCustomImageElement(lastCustomBotImage);
+          bot.faceId = chaser.faceId || null;
+        }
+        return;
+      }
+      assignBotFace(bot, a[8] || null);
     };
 
     const guestSetBotTarget = (bot, a) => {
@@ -9091,6 +9358,8 @@
       media: { ...currentMedia, ...mediaStatus },
       customTrack: chaseAudio.hasCustomTrack,
       botTextureCustom: Boolean(chaserRig.customTexture),
+      faces: [chaser.faceId || null, ...secondaryChasers.map((s) => s.faceId || null)],
+      faceReady: [Boolean(chaserRig.customTexture), ...secondaryChasers.map((s) => Boolean(s.rig.customTexture))],
       library: {
         bots: MediaLibrary.bots.length,
         audio: MediaLibrary.audio.length,
