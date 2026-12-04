@@ -669,7 +669,9 @@
 
     .menu-field[hidden] { display: none; }
 
-    .menu-field input {
+    .menu-field input,
+    .menu-field select {
+      width: 100%;
       padding: 10px 12px;
       border-radius: 1px;
       border: 1px solid rgba(168, 156, 138, 0.3);
@@ -682,7 +684,37 @@
       outline: none;
     }
 
-    .menu-field input:focus { border-color: #dc2626; }
+    .menu-field select {
+      padding-right: 32px;
+      letter-spacing: 0.04em;
+      text-transform: none;
+      cursor: pointer;
+      appearance: none;
+      background-image:
+        linear-gradient(45deg, transparent 50%, #a89f92 50%),
+        linear-gradient(135deg, #a89f92 50%, transparent 50%);
+      background-position: calc(100% - 18px) calc(50% - 2px), calc(100% - 13px) calc(50% - 2px);
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+    }
+
+    .menu-field input:focus,
+    .menu-field select:focus { border-color: #dc2626; }
+    .menu-field select:disabled { opacity: 0.45; cursor: default; }
+
+    #field-bot-pick { max-width: 260px; margin-bottom: 14px; }
+
+    .menu-bot-note {
+      max-width: 260px;
+      margin: -6px 0 14px;
+      font-family: var(--font-type);
+      font-size: 12px;
+      line-height: 1.4;
+      letter-spacing: 0.04em;
+      color: #9e9589;
+    }
+
+    .menu-bot-note[hidden] { display: none; }
     #input-room-code { text-transform: uppercase; letter-spacing: 0.4em; }
 
     .menu-net-status {
@@ -1349,7 +1381,8 @@
       .menu-divider { margin-bottom: 10px; }
       .menu-actions { gap: 8px; }
       .btn-menu-primary, .btn-menu-secondary { padding-top: 8px; padding-bottom: 8px; }
-      .menu-field input { padding: 7px 10px; }
+      .menu-field input, .menu-field select { padding-top: 7px; padding-bottom: 7px; }
+      #field-bot-pick { margin-bottom: 8px; }
     }
 
     @media (max-width: 680px) {
@@ -1517,7 +1550,9 @@
         align-items: flex-end;
         padding-bottom: 48px;
       }
-      .menu-actions {
+      .menu-actions,
+      #field-bot-pick,
+      .menu-bot-note {
         max-width: 100%;
       }
     }
@@ -1533,6 +1568,13 @@
       <h1 class="menu-title">Nextbot<br/>Arena</h1>
       <div class="menu-divider"></div>
       <p class="menu-subtitle">Survive as long as you can. The robot is faster and smarter than you.</p>
+      <label class="menu-field" id="field-bot-pick">
+        <span>Nextbot</span>
+        <select id="select-bot-pick">
+          <option value="">Random</option>
+        </select>
+      </label>
+      <p class="menu-bot-note" id="menu-bot-note" hidden>The host chooses the nextbot.</p>
       <div class="menu-actions" id="menu-actions-main">
         <button class="btn-menu-primary" id="btn-solo" type="button">Solo</button>
         <button class="btn-menu-primary" id="btn-host-room" type="button">Host Room</button>
@@ -6563,14 +6605,17 @@
           this.audio = [];
         }
       },
+      // Uniform over every loaded entry except the one just used (no immediate repeat).
+      // Long-run each id is equally likely. A menu id, when it is still in the library, replaces the bot draw only.
       _pickFrom(list, last) {
         if (list.length === 0) return null;
         if (list.length === 1) return list[0].id;
         const pool = list.filter((e) => e.id !== last);
         return pool[Math.floor(Math.random() * pool.length)].id;
       },
-      pick() {
-        const bot = this._pickFrom(this.bots, this.lastBot);
+      pick(forcedBotId) {
+        const forced = forcedBotId && this.bots.some((e) => e.id === forcedBotId) ? forcedBotId : null;
+        const bot = forced || this._pickFrom(this.bots, this.lastBot);
         const audio = this._pickFrom(this.audio, this.lastAudio);
         this.lastBot = bot;
         this.lastAudio = audio;
@@ -7285,6 +7330,8 @@
     const inputRoomCode = document.getElementById('input-room-code');
     const fieldRoomCode = document.getElementById('field-room-code');
     const menuNetStatus = document.getElementById('menu-net-status');
+    const selectBotPick = document.getElementById('select-bot-pick');
+    const menuBotNote = document.getElementById('menu-bot-note');
     const btnNetGo = document.getElementById('btn-net-go');
     const btnNetBack = document.getElementById('btn-net-back');
     const btnSolo = document.getElementById('btn-solo');
@@ -7298,10 +7345,32 @@
       btnNetGo.disabled = Boolean(NET.connecting);
     };
 
+    // Empty select = random. A manifest id forces that face for solo and for the host.
+    // Guests never send this; they render the bot id already on welcome / reset.
+    const selectedBotId = () => {
+      const id = selectBotPick ? selectBotPick.value : '';
+      return id || null;
+    };
+
+    const fillBotPicker = () => {
+      if (!selectBotPick) return;
+      const previous = selectBotPick.value;
+      while (selectBotPick.options.length > 1) selectBotPick.remove(1);
+      for (const bot of MediaLibrary.bots) {
+        const opt = document.createElement('option');
+        opt.value = bot.id;
+        opt.textContent = bot.name;
+        selectBotPick.appendChild(opt);
+      }
+      if ([...selectBotPick.options].some((opt) => opt.value === previous)) selectBotPick.value = previous;
+    };
+
     function showMenuPanel(which, keepStatus = false) {
       const isNet = which === 'host' || which === 'join';
       menuActionsMain.hidden = isNet;
       menuNetPanel.hidden = !isNet;
+      if (selectBotPick) selectBotPick.disabled = which === 'join';
+      if (menuBotNote) menuBotNote.hidden = which !== 'join';
       if (!isNet) return;
       menuNetMode = which;
       menuNetTitle.textContent = which === 'host' ? 'Host a Room' : 'Join a Room';
@@ -7319,7 +7388,7 @@
       chaseAudio.unlock();
       NET.mode = 'solo';
       enterArenaFromMenu();
-      if (!mediaApplied) applyMediaPick(MediaLibrary.pick());
+      applyMediaPick(MediaLibrary.pick(selectedBotId()));
     });
 
     btnHostRoom.addEventListener('click', (e) => {
@@ -7554,12 +7623,12 @@
 
       // New random Nextbot + chase track each round (guests receive the host's pick)
       if (NET.mode === 'host') {
-        const pick = MediaLibrary.pick();
+        const pick = MediaLibrary.pick(selectedBotId());
         applyMediaPick(pick);
         broadcast({ t: 'ev', k: 'reset', media: pick });
         broadcastLobby();
       } else if (NET.mode === 'solo') {
-        applyMediaPick(MediaLibrary.pick());
+        applyMediaPick(MediaLibrary.pick(selectedBotId()));
       }
       clock.getDelta();
     };
@@ -9022,7 +9091,12 @@
       media: { ...currentMedia, ...mediaStatus },
       customTrack: chaseAudio.hasCustomTrack,
       botTextureCustom: Boolean(chaserRig.customTexture),
-      library: { bots: MediaLibrary.bots.length, audio: MediaLibrary.audio.length },
+      library: {
+        bots: MediaLibrary.bots.length,
+        audio: MediaLibrary.audio.length,
+        botIds: MediaLibrary.bots.map((b) => b.id),
+      },
+      botPick: selectedBotId() || 'random',
       pos: [r2(controller.position.x), r2(controller.position.y), r2(controller.position.z)],
     });
 
@@ -9031,6 +9105,7 @@
       syncBotUI();
       // Load the Nextbot media library (assets/manifest.json). Empty/missing -> procedural fallback.
       await MediaLibrary.load();
+      fillBotPicker();
       updateMediaLabels();
       refreshTryAgainButton();
       inputPlayerName.value = NBA_STORAGE.get('player-name', '');
