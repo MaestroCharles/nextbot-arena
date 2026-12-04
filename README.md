@@ -30,9 +30,13 @@ peer-to-peer WebRTC (PeerJS). Static files only — runs on free GitHub Pages.
 
 ## Adding Nextbot faces and chase music
 
-The game picks a **random** Nextbot image and a **random** chase track each round from the library.
-In multiplayer the host picks and everyone sees/hears the same one. If the library is empty, or a file
-fails to load, it falls back to the built-in procedural face ("The Watcher") and procedural brass music.
+The first Nextbot each round uses the face you picked, or a random one. Its chase song is the audio
+file with the same base name when that file is in the manifest (`nextbot_pig.png` or `.webp` plays
+`nextbot_pig.mp3`). If there is no match, the song is `all_of_the_lights_full.mp3`. Later nextbots
+keep their own faces; you hear whichever one is closest, on the same proximity volume. In multiplayer
+the host picks the first face and sends each face id; every client chooses the song locally from those
+faces. If the library is empty, or a file fails to load, it falls back to the built-in procedural face
+("The Watcher") and procedural brass music.
 
 1. Drop images into `assets/bots/` (`.png` best; `.jpg`, `.webp`, `.gif` also work).
    Aim for ~512×512 and under ~150 KB. Transparent PNG backgrounds look best.

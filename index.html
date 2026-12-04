@@ -6694,13 +6694,23 @@
     };
 
     // =========================================================================
-    // NEXTBOT MEDIA LIBRARY (random pick from assets/manifest.json + procedural fallback)
+    // NEXTBOT MEDIA LIBRARY (faces from assets/manifest.json + procedural fallback)
     // Upload buttons were removed on purpose. Add files to assets/bots + assets/audio and list them in
     // assets/manifest.json (tools/update_manifest.py does it). Only files listed in the LOCAL manifest
     // are ever loaded, so a host can only choose by id; guests never load arbitrary URLs.
+    // Chase songs pair by base name: face nextbot_<stem>.png/.webp uses audio nextbot_<stem>.*
+    // when that stem is in the audio list. Otherwise the bus uses all_of_the_lights_full.
+    // Guests derive the song from the synced face id. They do not need a separate audio message.
     // =========================================================================
     const PROCEDURAL_BOT_NAME = 'The Watcher';
     const PROCEDURAL_AUDIO_NAME = 'Brass Dread';
+    const FALLBACK_CHASE_STEM = 'all_of_the_lights_full';
+
+    const libraryStem = (id) => {
+      const file = String(id || '').split(/[/\\]/).pop();
+      const dot = file.lastIndexOf('.');
+      return (dot > 0 ? file.slice(0, dot) : file).toLowerCase();
+    };
 
     const normalizeLibraryEntries = (list, folder, extRe) => {
       if (!Array.isArray(list)) return [];
@@ -6739,6 +6749,18 @@
           this.bots = [];
           this.audio = [];
         }
+        this.audioByStem = new Map();
+        for (const entry of this.audio) {
+          const stem = libraryStem(entry.id);
+          if (stem && !this.audioByStem.has(stem)) this.audioByStem.set(stem, entry.id);
+        }
+      },
+      // Match the face file's base name to an audio file. No per-bot table — new mp3s pair on their own.
+      chaseTrackForFace(faceId) {
+        const stem = libraryStem(faceId);
+        if (stem && this.audioByStem && this.audioByStem.has(stem)) return this.audioByStem.get(stem);
+        if (this.audioByStem && this.audioByStem.has(FALLBACK_CHASE_STEM)) return this.audioByStem.get(FALLBACK_CHASE_STEM);
+        return null;
       },
       // Uniform over every loaded entry except the one just used (no immediate repeat).
       // Long-run each id is equally likely. A menu id, when it is still in the library, replaces the draw.
@@ -6751,7 +6773,7 @@
       pick(forcedBotId) {
         const forced = forcedBotId && this.bots.some((e) => e.id === forcedBotId) ? forcedBotId : null;
         const bot = forced || this._pickFrom(this.bots, this.lastBot);
-        const audio = this._pickFrom(this.audio, this.lastAudio);
+        const audio = this.chaseTrackForFace(bot);
         this.lastBot = bot;
         this.lastAudio = audio;
         return { bot, audio };
@@ -6770,15 +6792,56 @@
     let mediaApplied = false;
     const libraryImageCache = new Map();
     const libraryAudioCache = new Map();
+    // undefined = nothing requested yet. null = procedural brass.
+    let activeChaseTrackId;
+    let chaseTrackToken = 0;
+    let chaseSongBot = null;
 
     const updateMediaLabels = () => {
-      const botEntry = MediaLibrary.find('bots', currentMedia.bot);
-      const audioEntry = MediaLibrary.find('audio', currentMedia.audio);
+      const shownBotId = (chaseSongBot && chaseSongBot.faceId) ? chaseSongBot.faceId : currentMedia.bot;
+      const shownAudioId = activeChaseTrackId === undefined ? currentMedia.audio : activeChaseTrackId;
+      const botEntry = MediaLibrary.find('bots', shownBotId);
+      const audioEntry = MediaLibrary.find('audio', shownAudioId);
       const botName = botEntry && !mediaStatus.botFailed ? botEntry.name : PROCEDURAL_BOT_NAME;
       const audioName = audioEntry && !mediaStatus.audioFailed ? audioEntry.name : PROCEDURAL_AUDIO_NAME;
       const text = `Tonight: ${botName} · ${audioName}`;
       if (startMediaLineEl) startMediaLineEl.textContent = text;
       if (drawerMediaLineEl) drawerMediaLineEl.textContent = text;
+    };
+
+    // Load a manifest audio id onto the single chase bus. Same id does not restart the loop.
+    const ensureChaseTrack = (trackId) => {
+      const wanted = trackId || null;
+      if (wanted === activeChaseTrackId) return;
+      const token = ++chaseTrackToken;
+      activeChaseTrackId = wanted;
+      // Drop the previous song immediately so a closer bot is never heard under the wrong track.
+      chaseAudio.clearCustomTrack();
+      mediaStatus.audioFailed = false;
+      updateMediaLabels();
+      const entry = wanted ? MediaLibrary.find('audio', wanted) : null;
+      if (!entry) return;
+      (async () => {
+        try {
+          let buffer = libraryAudioCache.get(entry.id);
+          if (!buffer) {
+            const res = await fetch(entry.url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            buffer = await chaseAudio.decodeBlob(await res.blob());
+            libraryAudioCache.set(entry.id, buffer);
+          }
+          if (token !== chaseTrackToken) return;
+          chaseAudio.setCustomBuffer(buffer);
+          mediaStatus.audioFailed = false;
+          updateMediaLabels();
+        } catch (err) {
+          console.warn('[nba] chase audio failed, using procedural brass', err);
+          if (token !== chaseTrackToken) return;
+          mediaStatus.audioFailed = true;
+          chaseAudio.clearCustomTrack();
+          updateMediaLabels();
+        }
+      })();
     };
 
     const loadLibraryImage = (url) => new Promise((resolve, reject) => {
@@ -6842,51 +6905,24 @@
       }
     };
 
-    // Apply a { bot, audio } pick (ids from the manifest, or null for procedural)
+    // Apply a face pick. The chase song is derived from that face (pick.audio is ignored)
+    // so a guest can follow the host without a new protocol field. The bus itself is loaded
+    // from whichever nextbot is closest — see selectChaseSong.
     const applyMediaPick = async (pick) => {
       const token = ++mediaToken;
       mediaApplied = true;
+      const botId = pick && typeof pick.bot === 'string' ? pick.bot : null;
       currentMedia = {
-        bot: pick && typeof pick.bot === 'string' ? pick.bot : null,
-        audio: pick && typeof pick.audio === 'string' ? pick.audio : null,
+        bot: botId,
+        audio: MediaLibrary.chaseTrackForFace(botId),
       };
       mediaStatus = { botFailed: false, audioFailed: false };
       updateMediaLabels();
 
-      const audioEntry = MediaLibrary.find('audio', currentMedia.audio);
-
-      const imageTask = (async () => {
-        // Primary only. Extra nextbots keep the faces they rolled when they spawned.
-        await assignBotFace(chaser, currentMedia.bot);
-        if (token !== mediaToken) return;
-        updateMediaLabels();
-      })();
-
-      const audioTask = (async () => {
-        if (!audioEntry) {
-          chaseAudio.clearCustomTrack();
-          return;
-        }
-        try {
-          let buffer = libraryAudioCache.get(audioEntry.id);
-          if (!buffer) {
-            const res = await fetch(audioEntry.url);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            buffer = await chaseAudio.decodeBlob(await res.blob());
-            libraryAudioCache.set(audioEntry.id, buffer);
-          }
-          if (token === mediaToken) chaseAudio.setCustomBuffer(buffer);
-        } catch (err) {
-          console.warn('[nba] chase audio failed, using procedural brass', err);
-          if (token === mediaToken) {
-            mediaStatus.audioFailed = true;
-            chaseAudio.clearCustomTrack();
-          }
-        }
-      })();
-
-      await Promise.all([imageTask, audioTask]);
-      if (token === mediaToken) updateMediaLabels();
+      // Primary only. Extra nextbots keep the faces they rolled when they spawned.
+      await assignBotFace(chaser, currentMedia.bot);
+      if (token !== mediaToken) return;
+      updateMediaLabels();
     };
 
     // Swallow file drops so the browser doesn't navigate away from the game
@@ -7853,6 +7889,7 @@
       world.update(elapsed, 0.016, controller.position, 0);
       summitReached = false;
       clearSecondaryChasers();
+      chaseSongBot = null;
       chaser.speedMultiplier = 1.0;
       powerUps.reset(controller, NET.mode !== 'guest');
       chaser.respawnFarFrom(controller.position, 0.3, 0);
@@ -8537,6 +8574,54 @@
         if (sec.graceTimer <= 0) d = Math.min(d, sec.position.distanceTo(pos));
       }
       return d;
+    };
+
+    // One looping bus (the engine has a single music source, gain, and low-pass).
+    // It plays the paired song of the nearest nextbot that has finished spawning.
+    // While every bot is still in grace, the primary keeps the bus, which is how a
+    // round with only the first nextbot already behaved. A few meters of stickiness
+    // stops two bots from restarting the song each time they trade places.
+    // The distance-to-volume curve is unchanged; it is fed this bot's distance.
+    const CHASE_SONG_HYSTERESIS_M = 4;
+    const selectChaseSong = (viewPos, primaryDist) => {
+      let bestBot = null;
+      let bestDist = Infinity;
+      const consider = (bot) => {
+        if (!bot || bot._dead || bot.graceTimer > 0) return;
+        const dist = bot.position.distanceTo(viewPos);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestBot = bot;
+        }
+      };
+      consider(chaser);
+      for (const sec of secondaryChasers) consider(sec);
+
+      let songBot = bestBot;
+      let songDist = bestDist;
+      if (!songBot) {
+        songBot = chaser;
+        songDist = primaryDist;
+      } else if (
+        chaseSongBot &&
+        chaseSongBot !== songBot &&
+        !chaseSongBot._dead &&
+        chaseSongBot.graceTimer <= 0 &&
+        (chaseSongBot === chaser || secondaryChasers.includes(chaseSongBot))
+      ) {
+        const curDist = chaseSongBot.position.distanceTo(viewPos);
+        if (curDist < bestDist + CHASE_SONG_HYSTERESIS_M) {
+          songBot = chaseSongBot;
+          songDist = curDist;
+        }
+      }
+      const songChanged = chaseSongBot !== songBot;
+      chaseSongBot = songBot;
+      if (songBot && songBot.faceId !== undefined) {
+        ensureChaseTrack(MediaLibrary.chaseTrackForFace(songBot.faceId));
+      }
+      if (songChanged) updateMediaLabels();
+      return songDist;
     };
 
     const onPlayerCaught = (id) => {
@@ -9269,7 +9354,7 @@
         world.update(elapsed, dt, viewPos, blackoutFactor);
         particles.update(dt);
 
-        // Chase loop: primary drives audio; closest active bot (primary or secondary) drives danger vignette & catch
+        // Closest active bot drives the danger vignette and the catch. Chase music is selectChaseSong.
         const primaryDist = chaser.position.distanceTo(viewPos);
         let closestDist = chaser.graceTimer <= 0 ? primaryDist : Infinity;
         for (const sec of secondaryChasers) {
@@ -9311,8 +9396,9 @@
             vignetteEl.style.opacity = nextVignette;
           }
 
-          // Only the primary Nextbot plays proximity chase audio (secondary bots stay silent)
-          chaseAudio.update(dt, primaryDist, botSpawned && BOT_CONFIG.active);
+          // Nearest active nextbot's paired song. Volume curve is the same; distance is that bot's.
+          const songDist = selectChaseSong(viewPos, primaryDist);
+          chaseAudio.update(dt, songDist, botSpawned && BOT_CONFIG.active);
 
           // Update HUD at ~10 Hz to avoid per-frame DOM thrashing
           hudUpdateTimer -= dt;
@@ -9357,6 +9443,10 @@
       powerUps: powerUps.serialize(),
       media: { ...currentMedia, ...mediaStatus },
       customTrack: chaseAudio.hasCustomTrack,
+      chaseTrack: activeChaseTrackId === undefined ? null : activeChaseTrackId,
+      chaseSongFace: (chaseSongBot && chaseSongBot.faceId) || null,
+      chaseBufferSec: chaseAudio.customBuffer ? Math.round(chaseAudio.customBuffer.duration * 100) / 100 : 0,
+      pairings: Object.fromEntries(MediaLibrary.bots.map((b) => [b.id, MediaLibrary.chaseTrackForFace(b.id)])),
       botTextureCustom: Boolean(chaserRig.customTexture),
       faces: [chaser.faceId || null, ...secondaryChasers.map((s) => s.faceId || null)],
       faceReady: [Boolean(chaserRig.customTexture), ...secondaryChasers.map((s) => Boolean(s.rig.customTexture))],
