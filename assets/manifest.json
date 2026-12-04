@@ -1,9 +1,19 @@
 {
   "bots": [
     {
+      "id": "nextbot_brown_chewing_gum.png",
+      "name": "Nextbot Brown Chewing Gum",
+      "file": "nextbot_brown_chewing_gum.png"
+    },
+    {
       "id": "nextbot_conductor.png",
       "name": "Nextbot Conductor",
       "file": "nextbot_conductor.png"
+    },
+    {
+      "id": "nextbot_david_goggins.png",
+      "name": "Nextbot David Goggins",
+      "file": "nextbot_david_goggins.png"
     },
     {
       "id": "nextbot_glowface.png",
@@ -16,9 +26,29 @@
       "file": "nextbot_grillz.png"
     },
     {
+      "id": "nextbot_guinea_pig_face.png",
+      "name": "Nextbot Guinea Pig Face",
+      "file": "nextbot_guinea_pig_face.png"
+    },
+    {
+      "id": "nextbot_homelander.png",
+      "name": "Nextbot Homelander",
+      "file": "nextbot_homelander.png"
+    },
+    {
       "id": "nextbot_jersey52.png",
       "name": "Nextbot Jersey52",
       "file": "nextbot_jersey52.png"
+    },
+    {
+      "id": "nextbot_jocko_willink.png",
+      "name": "Nextbot Jocko Willink",
+      "file": "nextbot_jocko_willink.png"
+    },
+    {
+      "id": "nextbot_john_pork.png",
+      "name": "Nextbot John Pork",
+      "file": "nextbot_john_pork.png"
     },
     {
       "id": "nextbot_kanye.png",
@@ -26,9 +56,34 @@
       "file": "nextbot_kanye.png"
     },
     {
+      "id": "nextbot_keys_keys_keys.png",
+      "name": "Nextbot Keys Keys Keys",
+      "file": "nextbot_keys_keys_keys.png"
+    },
+    {
+      "id": "nextbot_lospollos_hamster.png",
+      "name": "Nextbot Lospollos Hamster",
+      "file": "nextbot_lospollos_hamster.png"
+    },
+    {
+      "id": "nextbot_mini_billy_butcher.png",
+      "name": "Nextbot Mini Billy Butcher",
+      "file": "nextbot_mini_billy_butcher.png"
+    },
+    {
       "id": "nextbot_pig.png",
       "name": "Nextbot Pig",
       "file": "nextbot_pig.png"
+    },
+    {
+      "id": "nextbot_pigeon_doctor.png",
+      "name": "Nextbot Pigeon Doctor",
+      "file": "nextbot_pigeon_doctor.png"
+    },
+    {
+      "id": "nextbot_private_property_guy.png",
+      "name": "Nextbot Private Property Guy",
+      "file": "nextbot_private_property_guy.png"
     },
     {
       "id": "nextbot_rabbit.png",
@@ -46,6 +101,26 @@
       "file": "nextbot_rock_pancakes.png"
     },
     {
+      "id": "nextbot_rock_silence.png",
+      "name": "Nextbot Rock Silence",
+      "file": "nextbot_rock_silence.png"
+    },
+    {
+      "id": "nextbot_round_pepe.png",
+      "name": "Nextbot Round Pepe",
+      "file": "nextbot_round_pepe.png"
+    },
+    {
+      "id": "nextbot_sad_chud_elephant.png",
+      "name": "Nextbot Sad Chud Elephant",
+      "file": "nextbot_sad_chud_elephant.png"
+    },
+    {
+      "id": "nextbot_social_credit_scream.png",
+      "name": "Nextbot Social Credit Scream",
+      "file": "nextbot_social_credit_scream.png"
+    },
+    {
       "id": "nextbot_spongebob.png",
       "name": "Nextbot Spongebob",
       "file": "nextbot_spongebob.png"
@@ -54,6 +129,16 @@
       "id": "nextbot_tiger.png",
       "name": "Nextbot Tiger",
       "file": "nextbot_tiger.png"
+    },
+    {
+      "id": "nextbot_trump_grillz.png",
+      "name": "Nextbot Trump Grillz",
+      "file": "nextbot_trump_grillz.png"
+    },
+    {
+      "id": "nextbot_uncle_rob_trucker.png",
+      "name": "Nextbot Uncle Rob Trucker",
+      "file": "nextbot_uncle_rob_trucker.png"
     }
   ],
   "audio": [
