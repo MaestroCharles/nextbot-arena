@@ -396,24 +396,18 @@
       transform: translateY(1px);
     }
 
-    .start-media-line,
     .drawer-media-line {
       font-family: var(--font-body);
       font-size: 10px;
       letter-spacing: 0.1em;
       text-transform: uppercase;
       color: var(--text-ash);
-      text-align: center;
-      max-width: 320px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .drawer-media-line {
       text-align: left;
       margin-bottom: 10px;
       max-width: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .start-wait {
@@ -1785,7 +1779,6 @@
     <div class="start-hint">Explore the grounds — press <strong>Begin</strong> for a 5s head start</div>
     <button class="btn-start-game" id="btn-start-game" type="button">Begin</button>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
-    <div class="start-media-line" id="start-media-line"></div>
   </div>
 
   <!-- 5-Second Spawn Countdown Badge -->
@@ -6821,7 +6814,6 @@
       },
     };
 
-    const startMediaLineEl = document.getElementById('start-media-line');
     const drawerMediaLineEl = document.getElementById('drawer-media-line');
     let currentMedia = { bot: null, audio: null };
     let mediaStatus = { botFailed: false, audioFailed: false };
@@ -6842,7 +6834,6 @@
       const botName = botEntry && !mediaStatus.botFailed ? botEntry.name : PROCEDURAL_BOT_NAME;
       const audioName = audioEntry && !mediaStatus.audioFailed ? audioEntry.name : PROCEDURAL_AUDIO_NAME;
       const text = `Tonight: ${botName} · ${audioName}`;
-      if (startMediaLineEl) startMediaLineEl.textContent = text;
       if (drawerMediaLineEl) drawerMediaLineEl.textContent = text;
     };
 
