@@ -166,6 +166,11 @@
       "file": "nextbot_sad_chud_elephant.webp"
     },
     {
+      "id": "nextbot_sanic.webp",
+      "name": "Nextbot Sanic",
+      "file": "nextbot_sanic.webp"
+    },
+    {
       "id": "nextbot_saul_goodman.webp",
       "name": "Nextbot Saul Goodman",
       "file": "nextbot_saul_goodman.webp"
@@ -406,6 +411,11 @@
       "id": "nextbot_sad_chud_elephant.mp3",
       "name": "Nextbot Sad Chud Elephant",
       "file": "nextbot_sad_chud_elephant.mp3"
+    },
+    {
+      "id": "nextbot_sanic.mp3",
+      "name": "Nextbot Sanic",
+      "file": "nextbot_sanic.mp3"
     },
     {
       "id": "nextbot_saul_goodman.mp3",
