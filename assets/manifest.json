@@ -6,6 +6,11 @@
       "file": "nextbot_angry_bird.webp"
     },
     {
+      "id": "nextbot_biggie_cheese.webp",
+      "name": "Nextbot Biggie Cheese",
+      "file": "nextbot_biggie_cheese.webp"
+    },
+    {
       "id": "nextbot_brown_chewing_gum.webp",
       "name": "Nextbot Brown Chewing Gum",
       "file": "nextbot_brown_chewing_gum.webp"
@@ -201,6 +206,11 @@
       "id": "nextbot_angry_bird.mp3",
       "name": "Nextbot Angry Bird",
       "file": "nextbot_angry_bird.mp3"
+    },
+    {
+      "id": "nextbot_biggie_cheese.mp3",
+      "name": "Nextbot Biggie Cheese",
+      "file": "nextbot_biggie_cheese.mp3"
     },
     {
       "id": "nextbot_brown_chewing_gum.mp3",
