@@ -46,6 +46,11 @@
       "file": "nextbot_jocko_willink.webp"
     },
     {
+      "id": "nextbot_john_cena.webp",
+      "name": "Nextbot John Cena",
+      "file": "nextbot_john_cena.webp"
+    },
+    {
       "id": "nextbot_john_pork.webp",
       "name": "Nextbot John Pork",
       "file": "nextbot_john_pork.webp"
@@ -86,6 +91,11 @@
       "file": "nextbot_private_property_guy.webp"
     },
     {
+      "id": "nextbot_quandale_dingle.webp",
+      "name": "Nextbot Quandale Dingle",
+      "file": "nextbot_quandale_dingle.webp"
+    },
+    {
       "id": "nextbot_rabbit.png",
       "name": "Nextbot Rabbit",
       "file": "nextbot_rabbit.png"
@@ -116,6 +126,16 @@
       "file": "nextbot_sad_chud_elephant.webp"
     },
     {
+      "id": "nextbot_saul_goodman.webp",
+      "name": "Nextbot Saul Goodman",
+      "file": "nextbot_saul_goodman.webp"
+    },
+    {
+      "id": "nextbot_shrek.webp",
+      "name": "Nextbot Shrek",
+      "file": "nextbot_shrek.webp"
+    },
+    {
       "id": "nextbot_social_credit_scream.webp",
       "name": "Nextbot Social Credit Scream",
       "file": "nextbot_social_credit_scream.webp"
@@ -124,6 +144,11 @@
       "id": "nextbot_spongebob.png",
       "name": "Nextbot Spongebob",
       "file": "nextbot_spongebob.png"
+    },
+    {
+      "id": "nextbot_stone_cold.webp",
+      "name": "Nextbot Stone Cold",
+      "file": "nextbot_stone_cold.webp"
     },
     {
       "id": "nextbot_tiger.png",
@@ -141,9 +166,24 @@
       "file": "nextbot_trump_grillz.webp"
     },
     {
+      "id": "nextbot_tung_tung_sahur.webp",
+      "name": "Nextbot Tung Tung Sahur",
+      "file": "nextbot_tung_tung_sahur.webp"
+    },
+    {
       "id": "nextbot_uncle_rob_trucker.webp",
       "name": "Nextbot Uncle Rob Trucker",
       "file": "nextbot_uncle_rob_trucker.webp"
+    },
+    {
+      "id": "nextbot_undertaker.webp",
+      "name": "Nextbot Undertaker",
+      "file": "nextbot_undertaker.webp"
+    },
+    {
+      "id": "nextbot_walter_white.webp",
+      "name": "Nextbot Walter White",
+      "file": "nextbot_walter_white.webp"
     }
   ],
   "audio": [
