@@ -26,6 +26,11 @@
       "file": "nextbot_david_goggins.webp"
     },
     {
+      "id": "nextbot_gigachad.webp",
+      "name": "Nextbot Gigachad",
+      "file": "nextbot_gigachad.webp"
+    },
+    {
       "id": "nextbot_glowface.png",
       "name": "Nextbot Glowface",
       "file": "nextbot_glowface.png"
@@ -241,6 +246,11 @@
       "id": "nextbot_david_goggins.mp3",
       "name": "Nextbot David Goggins",
       "file": "nextbot_david_goggins.mp3"
+    },
+    {
+      "id": "nextbot_gigachad.mp3",
+      "name": "Nextbot Gigachad",
+      "file": "nextbot_gigachad.mp3"
     },
     {
       "id": "nextbot_glowface.mp3",
