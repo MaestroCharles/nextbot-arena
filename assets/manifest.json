@@ -1,6 +1,11 @@
 {
   "bots": [
     {
+      "id": "nextbot_angry_bird.webp",
+      "name": "Nextbot Angry Bird",
+      "file": "nextbot_angry_bird.webp"
+    },
+    {
       "id": "nextbot_brown_chewing_gum.webp",
       "name": "Nextbot Brown Chewing Gum",
       "file": "nextbot_brown_chewing_gum.webp"
@@ -191,6 +196,11 @@
       "id": "all_of_the_lights_full.mp3",
       "name": "All Of The Lights Full",
       "file": "all_of_the_lights_full.mp3"
+    },
+    {
+      "id": "nextbot_angry_bird.mp3",
+      "name": "Nextbot Angry Bird",
+      "file": "nextbot_angry_bird.mp3"
     },
     {
       "id": "nextbot_brown_chewing_gum.mp3",
