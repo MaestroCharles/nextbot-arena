@@ -3492,7 +3492,6 @@
           { x: tx + 0.6, y: 7.1, z: tz - 3.2, w: 2.5, d: 2.5 },
           { x: tx - 2.4, y: 8.3, z: tz - 2.3, w: 2.5, d: 2.5 },
           { x: tx - 3.1, y: 9.5, z: tz + 0.8, w: 2.6, d: 2.4 },
-          { x: tx - 0.5, y: 10.6, z: tz + 3.1, w: 2.7, d: 2.6 },
         ];
         for (const s of spiralSteps) {
           this._addPedestal(s.x, s.y, s.z, s.w, s.d, 0.45);
@@ -5325,7 +5324,6 @@
         this.addNode('sp_3', tx + 0.6, 7.1, tz - 3.2);
         this.addNode('sp_4', tx - 2.4, 8.3, tz - 2.3);
         this.addNode('sp_5', tx - 3.1, 9.5, tz + 0.8);
-        this.addNode('sp_6', tx - 0.5, 10.6, tz + 3.1);
         this.addNode('summit', tx, 10.6, tz);
 
         this.addEdge('w_t2_n', 'w_sp_step', 'jump');
@@ -5334,8 +5332,7 @@
         this.addEdge('sp_2', 'sp_3', 'jump');
         this.addEdge('sp_3', 'sp_4', 'jump');
         this.addEdge('sp_4', 'sp_5', 'jump');
-        this.addEdge('sp_5', 'sp_6', 'jump');
-        this.addEdge('sp_6', 'summit', 'beam');
+        this.addEdge('sp_5', 'summit', 'jump');
 
         // --- 6. North High-Altitude Archway Bridge & North Outer Rim Ledge ---
         this.addNode('n_br_w_edge', -11.6, 7.6, -26.0);
@@ -5445,7 +5442,7 @@
           'w_t1_s', 'w_t1_n', 'w_t1_w', 'w_t2_n', 'w_t2_c', 'w_t2_e', 'w_br_p1', 'w_br_p2',
           'ow_c', 'ow_e', 'ow_s', 'ow_n',
           'sw_pillar', 'ne_pillar', 'ne_c_deck_c', 'ne_c_deck_sw', 'ne_c_p1', 'ne_c_p2',
-          'w_sp_step', 'sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5', 'sp_6', 'summit',
+          'w_sp_step', 'sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5', 'summit',
           'n_br_c', 'n_br_w', 'n_br_e', 'n_br_w_edge', 'n_br_e_edge',
           'n_rim_w', 'n_rim_c', 'n_rim_e', 'n_rim_p1', 'n_rim_p2',
           'fp_nw1', 'fp_nw2', 'fp_nw3', 'fp_ne1', 'fp_ne2', 'fp_ne3',
