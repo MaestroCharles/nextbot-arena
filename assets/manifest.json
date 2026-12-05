@@ -116,6 +116,11 @@
       "file": "nextbot_mini_billy_butcher.webp"
     },
     {
+      "id": "nextbot_minion_yellow.webp",
+      "name": "Nextbot Minion Yellow",
+      "file": "nextbot_minion_yellow.webp"
+    },
+    {
       "id": "nextbot_patrick_bateman.webp",
       "name": "Nextbot Patrick Bateman",
       "file": "nextbot_patrick_bateman.webp"
@@ -366,6 +371,11 @@
       "id": "nextbot_mini_billy_butcher.mp3",
       "name": "Nextbot Mini Billy Butcher",
       "file": "nextbot_mini_billy_butcher.mp3"
+    },
+    {
+      "id": "nextbot_minion_yellow.mp3",
+      "name": "Nextbot Minion Yellow",
+      "file": "nextbot_minion_yellow.mp3"
     },
     {
       "id": "nextbot_patrick_bateman.mp3",
