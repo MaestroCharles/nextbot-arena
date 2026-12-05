@@ -156,9 +156,19 @@
       "file": "nextbot_spongebob.png"
     },
     {
+      "id": "nextbot_steve.webp",
+      "name": "Nextbot Steve",
+      "file": "nextbot_steve.webp"
+    },
+    {
       "id": "nextbot_stone_cold.webp",
       "name": "Nextbot Stone Cold",
       "file": "nextbot_stone_cold.webp"
+    },
+    {
+      "id": "nextbot_talking_ben.webp",
+      "name": "Nextbot Talking Ben",
+      "file": "nextbot_talking_ben.webp"
     },
     {
       "id": "nextbot_tiger.png",
@@ -353,9 +363,19 @@
       "file": "nextbot_spongebob.mp3"
     },
     {
+      "id": "nextbot_steve.mp3",
+      "name": "Nextbot Steve",
+      "file": "nextbot_steve.mp3"
+    },
+    {
       "id": "nextbot_stone_cold.mp3",
       "name": "Nextbot Stone Cold",
       "file": "nextbot_stone_cold.mp3"
+    },
+    {
+      "id": "nextbot_talking_ben.mp3",
+      "name": "Nextbot Talking Ben",
+      "file": "nextbot_talking_ben.mp3"
     },
     {
       "id": "nextbot_tiger.mp3",
