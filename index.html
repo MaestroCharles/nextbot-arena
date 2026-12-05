@@ -3730,6 +3730,7 @@
         this._themeTex = [];
         this._themeMats = [];
         this._movers = [];
+        this._queued = [];
         this.wallLanterns = [];
         this.physics.clear();
       }
@@ -3812,322 +3813,464 @@
         this._dynGeos.push(geo);
       }
 
-      _stairs(x, z, dir, steps, rise, width, mat) {
-        const tread = 0.9;
-        for (let i = 0; i < steps; i++) {
-          const h = (i + 1) * rise;
-          const along = (i + 0.5) * tread;
-          let px = x;
-          let pz = z;
-          if (dir === '+x') px += along;
-          else if (dir === '-x') px -= along;
-          else if (dir === '+z') pz += along;
-          else pz -= along;
-          const wide = dir === '+x' || dir === '-x';
-          this._addBox(px, 0, pz, wide ? tread * 0.92 : width, h, wide ? width : tread * 0.92, mat);
-        }
+      _queueBox(cx, baseY, cz, w, h, d, mat) {
+        if (!(w > 0.18 && h > 0.05 && d > 0.18)) return;
+        if (!this._queued) this._queued = [];
+        this._queued.push({ cx, baseY, cz, w, h, d, mat });
       }
 
-      _deck(x, z, w, d, top, mat) {
-        if (this._keepout(x, z) || Math.abs(x) > 40 || Math.abs(z) > 40) return false;
-        this._addBox(x, 0, z, w, top, d, mat);
-        const len = Math.max(6, Math.min(top * 2.2, 14));
-        const half = Math.min(w, d, 4) * 0.45;
-        if (z >= 10) {
-          this._addWedgeRamp(x - half, x + half, z - d * 0.5 - len, z - d * 0.5, 0, top, '+z', mat);
-        } else {
-          this._addWedgeRamp(x - half, x + half, z + d * 0.5, z + d * 0.5 + len, 0, top, '-z', mat);
-        }
-        if (top > 2.4) {
-          if (x >= 0) this._addWedgeRamp(x - w * 0.5 - len * 0.65, x - w * 0.5, z - half, z + half, 0, top * 0.55, '+x', mat);
-          else this._addWedgeRamp(x + w * 0.5, x + w * 0.5 + len * 0.65, z - half, z + half, 0, top * 0.55, '-x', mat);
-        }
-        return true;
-      }
-
-      _buildMaze(rng, wallMat) {
-        const n = 7;
-        const cell = 8.2;
-        const ox = (n - 1) * cell * 0.5;
-        const links = new Set();
-        const seen = new Set();
-        const stack = [[0, 0]];
-        seen.add('0,0');
-        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        while (stack.length) {
-          const [x, y] = stack[stack.length - 1];
-          const opts = dirs.filter(([dx, dy]) => {
-            const nx = x + dx;
-            const ny = y + dy;
-            return nx >= 0 && ny >= 0 && nx < n && ny < n && !seen.has(`${nx},${ny}`);
-          });
-          if (!opts.length) { stack.pop(); continue; }
-          const [dx, dy] = opts[(rng() * opts.length) | 0];
-          const nx = x + dx;
-          const ny = y + dy;
-          links.add(x < nx || y < ny ? `${x},${y},${nx},${ny}` : `${nx},${ny},${x},${y}`);
-          seen.add(`${nx},${ny}`);
-          stack.push([nx, ny]);
-        }
-        for (let i = 0; i < n * 3; i++) {
-          const x = (rng() * (n - 1)) | 0;
-          const y = (rng() * n) | 0;
-          const vert = rng() < 0.5;
-          const a = vert ? `${x},${y},${x + 1},${y}` : `${x},${y},${x},${y + 1}`;
-          links.add(a);
-        }
-        const key = (x, y, nx, ny) => (x < nx || (x === nx && y < ny)) ? `${x},${y},${nx},${ny}` : `${nx},${ny},${x},${y}`;
-        const open = (x, y, nx, ny) => links.has(key(x, y, nx, ny));
-        for (let x = 0; x < n; x++) {
-          for (let y = 0; y < n; y++) {
-            const cx = x * cell - ox;
-            const cz = y * cell - ox;
-            if (x + 1 < n && !open(x, y, x + 1, y)) {
-              const wx = cx + cell * 0.5;
-              if (!this._keepout(wx, cz)) this._addBox(wx, 0, cz, 1.15, 3.1, cell * 0.92, wallMat);
-            }
-            if (y + 1 < n && !open(x, y, x, y + 1)) {
-              const wz = cz + cell * 0.5;
-              if (!this._keepout(cx, wz)) this._addBox(cx, 0, wz, cell * 0.92, 3.1, 1.15, wallMat);
-            }
-          }
-        }
-        const towers = [[-24, -24], [24, -22], [-22, 26], [26, 24]];
-        towers.forEach((p, i) => {
-          if (this._keepout(p[0], p[1])) return;
-          const top = 4.2 + (i % 2) * 1.4;
-          this._addBox(p[0], 0, p[1], 4.2, top, 4.2, wallMat);
-          this._stairs(p[0] + (i % 2 ? 3.2 : -3.2), p[1], i % 2 ? '-x' : '+x', 6, top / 6, 2.4, wallMat);
-          this._addBox(p[0], top, p[1], 5.2, 0.28, 5.2, wallMat);
-        });
-        this._addBox(0, 3.15, -24, 16, 0.32, 2.2, wallMat);
-        this._addWedgeRamp(-2, 2, -16.5, -10.5, 0, 3.4, '-z', wallMat);
-        this._addBox(-18, 2.4, 6, 8, 0.28, 2.2, wallMat);
-        this._addWedgeRamp(-22, -14, 2.2, 4.2, 0, 2.6, '+z', wallMat);
-      }
-
-      _buildCity(rng, wallMat) {
-        for (let i = -2; i <= 2; i++) {
-          for (let j = -2; j <= 2; j++) {
-            const x = i * 16;
-            const z = j * 16;
-            if (this._keepout(x, z) || Math.abs(x) > 34 || Math.abs(z) > 34) continue;
-            const h = 3.2 + ((i * 3 + j + (rng() * 3 | 0)) & 3) * 1.15;
-            this._addBox(x, 0, z, 8.2, h, 8.2, wallMat);
-            this._addWedgeRamp(x - 4.1 - 6.5, x - 4.1, z - 1.5, z + 1.5, 0, Math.min(h, 4.2), '+x', wallMat);
-            this._stairs(x + 4.6, z - 2.2, '+x', 5, Math.min(h, 4.2) / 5, 1.8, wallMat);
-            if (((i + j) & 1) === 0) {
-              this._addBox(x + 2.2, Math.min(h, 4.2) * 0.45, z + 5.2, 1.4, 0.22, 4.2, wallMat);
-            }
-          }
-        }
-        this._addBox(0, 4.6, -24, 18, 0.4, 3.2, wallMat);
-        this._addWedgeRamp(-3, 3, -16, -8, 0, 5, '-z', wallMat);
-        this._addWedgeRamp(8, 16, -26, -22, 0, 5, '-x', wallMat);
-        this._addBox(-28, 2.2, 22, 6, 0.25, 2.4, wallMat);
-        this._stairs(-28, 18, '+z', 4, 0.55, 2.2, wallMat);
-        this._addBox(30, 0, 30, 3.2, 7.5, 3.2, wallMat);
-        this._stairs(26.2, 30, '-x', 7, 0.7, 2.2, wallMat);
-      }
-
-      _buildCemetery(rng, stoneMat, groundTrim) {
-        for (let x = -30; x <= 30; x += 5.6) {
-          for (let z = -30; z <= 30; z += 5.6) {
-            const jx = x + (rng() - 0.5) * 0.8;
-            const jz = z + (rng() - 0.5) * 0.8;
-            if (this._keepout(jx, jz)) continue;
-            if (rng() < 0.18) continue;
-            this._addBox(jx, 0, jz, 1.5, 1.15, 0.7, stoneMat);
-          }
-        }
-        this._addBox(0, 0, -30, 8, 2.3, 6, stoneMat);
-        this._addWedgeRamp(-2.2, 2.2, -24.2, -18.5, 0, 2.3, '-z', groundTrim);
-        this._addBox(-22, 0, -28, 7, 3.6, 5, stoneMat);
-        this._stairs(-22, -22, '+z', 5, 0.62, 2.4, stoneMat);
-        this._addBox(24, 0, 22, 6, 4.4, 6, stoneMat);
-        this._addWedgeRamp(18, 21, 20, 24, 0, 4.4, '+x', groundTrim);
-        this._addWedgeRamp(-8, 8, 26, 32, 0, 2.2, '-z', groundTrim);
-        this._addWedgeRamp(8, 14, 28, 34, 0, 1.6, '-x', groundTrim);
-        const fence = [];
-        for (let x = -32; x <= 32; x += 4) {
-          if (Math.abs(x) < 4 || this._keepout(x, 16)) continue;
-          fence.push({ x, y: 0, z: 16, w: 0.35, h: 1.5, d: 2.6 });
-        }
-        this._addInstances(fence, stoneMat);
-        this._addBox(-30, 0, 8, 3.4, 8.2, 3.4, stoneMat);
-        this._stairs(-30, 12, '+z', 8, 0.7, 2.2, stoneMat);
-        this._addBox(-30, 8.2, 8, 4.6, 0.3, 4.6, stoneMat);
-      }
-
-      _buildHospital(rng, wallMat, accent) {
-        const wards = [];
-        for (let i = 0; i < 4; i++) {
-          const x = -24 + (rng() * 48);
-          const z = -34 + rng() * 18;
-          if (this._keepout(x, z) || Math.abs(x) > 34) continue;
-          wards.push([x, z]);
-        }
-        if (wards.length < 3) wards.push([-18, -28], [16, -30], [0, -18]);
-        const gurneys = [];
-        for (const [x, z] of wards) {
-          const floors = 2 + ((rng() * 2) | 0);
-          const story = 3.2;
-          this._addBox(x, 0, z - 3.4, 10, story, 0.55, wallMat);
-          this._addBox(x, 0, z + 3.4, 10, story, 0.55, wallMat);
-          this._addBox(x - 4.8, 0, z, 0.55, story, 6.4, wallMat);
-          this._addBox(x + 4.8, 0, z - 1.5, 0.55, story, 3.2, wallMat);
-          this._stairs(x + 6.2, z, '+x', 5, story / 5, 2.2, wallMat);
-          for (let f = 1; f < floors; f++) {
-            const y = f * story;
-            this._addBox(x, y - 0.25, z, 9.2, 0.28, 6.2, accent);
-            this._addBox(x, y, z - 3.4, 10, story * 0.85, 0.45, wallMat);
-            this._addBox(x - 4.8, y, z, 0.45, story * 0.85, 6, wallMat);
-            this._stairs(x + 6.2, z + 3.2, '+z', 4, (story * 0.7) / 4, 1.8, wallMat);
-          }
-          gurneys.push({ x: x - 1.4, y: 0, z: z + 0.4, w: 2.1, h: 0.7, d: 0.8 });
-          this._addBox(x, floors * story - 0.4, z, 1.6, 1.1, 0.25, accent, false, false);
-        }
-        this._addInstances(gurneys, accent);
-        if (wards.length >= 2) {
-          const a = wards[0];
-          const b = wards[1];
-          const midX = (a[0] + b[0]) * 0.5;
-          const midZ = (a[1] + b[1]) * 0.5;
-          const span = Math.max(6, Math.abs(a[0] - b[0]));
-          if (!this._keepout(midX, midZ)) {
-            this._addBox(midX, 3.05, midZ, Math.min(span, 14), 0.28, 1.8, accent);
-            this._stairs(midX, midZ - 3, '-z', 5, 0.64, 2, accent);
-          }
-        }
-      }
-
-      _buildDesert(rng, sandMat) {
-        const spots = [[-24, -8], [22, 22], [-18, 26], [26, -22], [0, -30], [-30, 8]];
-        for (const [x, z] of spots) {
-          if (this._keepout(x, z)) continue;
-          const h = 1.6 + rng() * 1.4;
-          const len = 8 + rng() * 3;
-          const alongX = rng() < 0.5;
-          if (alongX) this._addWedgeRamp(x - len * 0.5, x + len * 0.5, z - 2.4, z + 2.4, 0, h, rng() < 0.5 ? '+x' : '-x', sandMat);
-          else this._addWedgeRamp(x - 2.4, x + 2.4, z - len * 0.5, z + len * 0.5, 0, h, rng() < 0.5 ? '+z' : '-z', sandMat);
-          if (rng() < 0.5) this._addBox(x + 3, 0, z + 3, 1.4, 1.8 + rng(), 1.1, sandMat);
-        }
-        this._deck(-26, -24, 10, 8, 4.6, sandMat);
-        this._deck(28, 8, 9, 7, 3.4, sandMat);
-        this._addBox(-8, 0, -28, 1.4, 4.2, 1.4, sandMat);
-        this._addBox(8, 0, -28, 1.4, 4.2, 1.4, sandMat);
-        this._addBox(0, 3.7, -28, 16, 0.7, 1.6, sandMat);
-        this._addWedgeRamp(-2, 2, -22, -14, 0, 4.2, '-z', sandMat);
-        this._addBox(22, 0, -30, 5, 1.4, 1.2, sandMat);
-        this._addBox(26, 0, -33, 3, 2.1, 1.1, sandMat);
-      }
-
-      _buildJungle(rng, trunk, leaf) {
-        const trees = [];
-        let guard = 0;
-        while (trees.length < 16 && guard < 80) {
-          guard++;
-          const x = (rng() * 64 - 32);
-          const z = (rng() * 64 - 32);
-          if (this._keepout(x, z)) continue;
-          if (trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 36)) continue;
-          trees.push({ x, z });
-          this._addBox(x, 0, z, 1.25, 4.8 + rng() * 1.6, 1.25, trunk);
-        }
-        const pads = trees.slice(0, 3);
-        for (const t of pads) {
-          const h = 3.1;
-          this._addBox(t.x, h - 0.28, t.z, 5.4, 0.28, 5.4, leaf);
-          this._addWedgeRamp(t.x - 2.2, t.x + 2.2, t.z + 2.7, t.z + 8.2, 0, h, '-z', leaf);
-        }
-        if (pads.length >= 2) {
-          const a = pads[0];
-          const b = pads[1];
-          const mx = (a.x + b.x) * 0.5;
-          const mz = (a.z + b.z) * 0.5;
-          const span = Math.min(12, Math.hypot(a.x - b.x, a.z - b.z));
-          if (!this._keepout(mx, mz) && span > 4) this._addBox(mx, 2.9, mz, Math.max(span, 4), 0.22, 1.3, leaf);
-        }
-        const rocks = [];
-        for (let i = 0; i < 8; i++) {
-          const x = rng() * 60 - 30;
-          const z = rng() * 60 - 30;
-          if (this._keepout(x, z)) continue;
-          rocks.push({ x, y: 0, z, w: 1.6 + rng(), h: 1.1 + rng() * 0.8, d: 1.4 + rng() });
-        }
-        this._addInstances(rocks, trunk);
-        this._deck(26, -26, 7, 6, 3.6, leaf);
-      }
-
-      _buildGrass(rng, grass, rock) {
-        const hills = [[-22, 18], [24, 16], [-20, -22], [18, -26], [30, -4]];
-        for (const [x, z] of hills) {
-          const h = 1.8 + rng() * 1.3;
-          this._addWedgeRamp(x - 6, x, z - 3, z + 3, 0, h, '+x', grass);
-          this._addWedgeRamp(x, x + 6, z - 3, z + 3, 0, h, '-x', grass);
-          this._addBox(x + (rng() - 0.5) * 2, 0, z + 4, 2.1, 1.3 + rng() * 0.8, 1.6, rock);
-        }
-        this._addBox(-32, 0, 6, 8, 4.8, 14, rock);
-        this._addWedgeRamp(-24, -16, 2, 10, 0, 4.8, '-x', grass);
-        this._addBox(-32, 4.8, 0, 6, 0.3, 8, grass);
-        this._addBox(8, 2.2, 6, 14, 0.28, 3.2, rock);
-        this._stairs(8, 10, '+z', 4, 0.55, 2.6, rock);
-        const outcrops = [];
-        for (let i = 0; i < 7; i++) {
-          const x = rng() * 50 - 25;
-          const z = rng() * 50 - 25;
-          if (this._keepout(x, z)) continue;
-          outcrops.push({ x, y: 0, z, w: 2 + rng(), h: 1.2 + rng(), d: 1.6 + rng() });
-        }
-        this._addInstances(outcrops, rock);
-      }
-
-      _buildVoid(mat) {
-        this._addBox(-30, 0, -30, 2.2, 7.5, 2.2, mat);
-        this._addBox(30, 0, -28, 1.6, 9.0, 1.6, mat);
-        this._addBox(0, 0, -38, 1.4, 6.2, 1.4, mat);
-        this._addBox(-22, 0, -16, 7, 2.4, 6, mat);
-        this._addWedgeRamp(-18, -12, -14, -8, 0, 2.4, '+x', mat);
-        this._addBox(-22, 2.4, -16, 5, 1.6, 4, mat);
-        this._stairs(-16, -16, '+z', 5, 0.8, 2.2, mat);
-        this._addBox(18, 3.2, 18, 8, 0.35, 6, mat);
-        this._addBox(18, 0, 14, 2.2, 3.2, 2.2, mat);
-        this._addWedgeRamp(12, 18, 8, 12, 0, 3.2, '+z', mat);
-        this._addBox(24, 4.6, -22, 6, 0.3, 5, mat);
-        this._addWedgeRamp(20, 28, -28, -24, 0, 4.6, '+x', mat);
-        this._addBox(-8, 6.2, 24, 5, 0.28, 4, mat);
-        this._addBox(-8, 2.8, 28, 2, 3.4, 2, mat);
-        this._stairs(-4, 24, '+x', 6, 0.7, 2, mat);
-      }
-
-      _buildShifting(rng, mat) {
-        const rails = [
-          { x: -22, z: -18, axis: 'x' },
-          { x: 22, z: -18, axis: 'x' },
-          { x: -22, z: 26, axis: 'x' },
-          { x: 22, z: 26, axis: 'x' },
-          { x: 34, z: 0, axis: 'z' },
-          { x: -34, z: 4, axis: 'z' },
+      _pushBox(pos, nrm, uv, cx, cy, cz, w, h, d) {
+        const hx = w * 0.5;
+        const hy = h * 0.5;
+        const hz = d * 0.5;
+        const faces = [
+          [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], [0, 1, 0]],
+          [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1], [0, -1, 0]],
+          [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [0, 0, 1]],
+          [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], [0, 0, -1]],
+          [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1], [1, 0, 0]],
+          [[-1, -1, 1], [-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, 0, 0]],
         ];
-        rails.forEach((r, i) => {
-          const h = 3.4;
-          const mesh = this._addBox(r.x, 0, r.z, 2.3, h, 2.3, mat);
-          const box = this.physics.boxes[this.physics.boxes.length - 1];
-          box.dynamic = true;
-          this._movers.push({
-            mesh, box, axis: r.axis, amp: 5.5,
-            speed: 0.35 + (i % 3) * 0.08,
-            phase: rng() * Math.PI * 2,
-            ox: r.x, oz: r.z, oy: mesh.position.y,
-            hw: 1.15, hd: 1.15,
-          });
+        for (const f of faces) {
+          const n = f[4];
+          const quad = [f[0], f[1], f[2], f[0], f[2], f[3]];
+          const uvs = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
+          for (let i = 0; i < 6; i++) {
+            const v = quad[i];
+            pos.push(cx + v[0] * hx, cy + v[1] * hy, cz + v[2] * hz);
+            nrm.push(n[0], n[1], n[2]);
+            uv.push(uvs[i * 2], uvs[i * 2 + 1]);
+          }
+        }
+      }
+
+      _flushQueued() {
+        const groups = new Map();
+        for (const b of this._queued || []) {
+          this.physics.addBox(b.cx, b.baseY + b.h * 0.5, b.cz, b.w, b.h, b.d, null);
+          let list = groups.get(b.mat);
+          if (!list) {
+            list = [];
+            groups.set(b.mat, list);
+          }
+          list.push(b);
+        }
+        for (const [mat, list] of groups) {
+          const pos = [];
+          const nrm = [];
+          const uv = [];
+          for (const b of list) this._pushBox(pos, nrm, uv, b.cx, b.baseY + b.h * 0.5, b.cz, b.w, b.h, b.d);
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+          geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          this.scene.add(mesh);
+          this._spawned.push(mesh);
+          this._dynGeos.push(geo);
+        }
+        this._queued = [];
+      }
+
+      _gapWall(x0, z0, x1, z1, baseY, h, mat, holes) {
+        const xa = Math.min(x0, x1);
+        const xb = Math.max(x0, x1);
+        const za = Math.min(z0, z1);
+        const zb = Math.max(z0, z1);
+        const alongX = (xb - xa) >= (zb - za);
+        const cuts = (holes || [])
+          .map((g) => [Math.min(g[0], g[1]), Math.max(g[0], g[1])])
+          .filter((g) => g[1] - g[0] > 0.2)
+          .sort((a, b) => a[0] - b[0]);
+        const emit = (xA, zA, xB, zB) => {
+          const w = xB - xA;
+          const d = zB - zA;
+          if (w > 0.25 && d > 0.25) this._queueBox((xA + xB) * 0.5, baseY, (zA + zB) * 0.5, w, h, d, mat);
+        };
+        if (alongX) {
+          let x = xa;
+          for (const [a, b] of cuts) {
+            const c0 = Math.max(x, a);
+            const c1 = Math.min(xb, b);
+            if (c0 > x + 0.25) emit(x, za, c0, zb);
+            if (c1 > x) x = c1;
+          }
+          if (xb > x + 0.25) emit(x, za, xb, zb);
+        } else {
+          let z = za;
+          for (const [a, b] of cuts) {
+            const c0 = Math.max(z, a);
+            const c1 = Math.min(zb, b);
+            if (c0 > z + 0.25) emit(xa, z, xb, c0);
+            if (c1 > z) z = c1;
+          }
+          if (zb > z + 0.25) emit(xa, z, xb, zb);
+        }
+      }
+
+      _lip(x0, z0, x1, z1, baseY, h, mat, holes) {
+        this._gapWall(x0, z0, x1, z1, baseY, h, mat, holes);
+      }
+
+      _buildStronghold(rng, theme, wallMat, roofMat) {
+        const flip = rng() < 0.5;
+        const xf = (x) => (flip ? -x : x);
+        const spanX = (a, b) => {
+          const u = xf(a);
+          const v = xf(b);
+          return [Math.min(u, v), Math.max(u, v)];
+        };
+        const rampFlip = (side) => {
+          if (!flip) return side;
+          if (side === 'e') return 'w';
+          if (side === 'w') return 'e';
+          return side;
+        };
+        const opp = { n: 's', s: 'n', e: 'w', w: 'e' };
+        const boost = theme === 'hospital' ? 1.45 : theme === 'city' ? 0.55 : theme === 'maze' ? 0.35 : 0;
+        const specs = [
+          { x0: -36, x1: -20, z0: -45, z1: -33.2, roof: 4.6, ramp: 's' },
+          { x0: -17, x1: -3, z0: -45, z1: -33.2, roof: 3.6, ramp: 's' },
+          { x0: 3, x1: 17, z0: -45, z1: -33.2, roof: 3.6, ramp: 's' },
+          { x0: 20, x1: 36, z0: -45, z1: -33.2, roof: 4.6, ramp: 's' },
+          { x0: -36, x1: -20, z0: -27.6, z1: -14.2, roof: 3.4, ramp: 's' },
+          { x0: -17, x1: -3, z0: -27.6, z1: -14.2, roof: 2.8, ramp: 's' },
+          { x0: 3, x1: 17, z0: -27.6, z1: -14.2, roof: 2.8, ramp: 's' },
+          { x0: 20, x1: 36, z0: -27.6, z1: -14.2, roof: 3.4, ramp: 's' },
+          { x0: -36, x1: -20, z0: 29, z1: 44, roof: 3.2, ramp: 'n' },
+          { x0: -17, x1: -3, z0: 29, z1: 44, roof: 2.6, ramp: 'n' },
+          { x0: 3, x1: 17, z0: 29, z1: 44, roof: 2.6, ramp: 'n' },
+          { x0: 20, x1: 36, z0: 29, z1: 44, roof: 4.0, ramp: 'n' },
+          { x0: 24, x1: 44, z0: -4, z1: 18, roof: 5.4, ramp: 'w', wing: true },
+          { x0: -44, x1: -24, z0: -4, z1: 18, roof: 6.2, ramp: 'e', wing: true, tower: true },
+        ];
+        const rooms = specs.map((s) => {
+          const [x0, x1] = spanX(s.x0, s.x1);
+          const ramp = rampFlip(s.ramp);
+          const longSpan = ramp === 'e' || ramp === 'w' ? (s.z1 - s.z0) : (x1 - x0);
+          const maxH = Math.max(2.6, (longSpan - 1.7) * 0.4);
+          const jitter = (rng() - 0.5) * 0.28;
+          const roof = Math.max(2.6, Math.min(maxH, s.roof + boost + jitter));
+          const sideDoors = ramp === 's' || ramp === 'n' ? ['e', 'w'] : ['n', 's'];
+          return { x0, x1, z0: s.z0, z1: s.z1, roof, ramp, wing: Boolean(s.wing), tower: false, doors: sideDoors };
         });
-        this._deck(-16, -30, 8, 6, 3.2, mat);
-        this._deck(20, 16, 7, 6, 2.6, mat);
-        this._addBox(0, 4.2, -34, 12, 0.3, 2.4, mat);
-        this._addWedgeRamp(-3, 3, -28, -20, 0, 4.4, '-z', mat);
-        this._stairs(8, 22, '-x', 4, 0.55, 2.2, mat);
-        this._addBox(-8, 2.2, 22, 6, 0.24, 2, mat);
+        const wings = rooms.filter((r) => r.wing).sort((a, b) => a.x0 - b.x0);
+        const towerRoom = flip ? wings[wings.length - 1] : wings[0];
+        if (towerRoom) towerRoom.tower = true;
+
+        const loft = new Set();
+        const loftPool = [];
+        rooms.forEach((r, i) => { if (r.roof >= 4.4) loftPool.push(i); });
+        const loftCount = theme === 'cemetery' ? 1 : (theme === 'hospital' || theme === 'city' || theme === 'maze' ? 2 : 0);
+        for (let n = 0; n < loftCount && loftPool.length; n++) {
+          loft.add(loftPool.splice((rng() * loftPool.length) | 0, 1)[0]);
+        }
+        if (theme === 'hospital' || theme === 'city' || theme === 'maze') {
+          rooms.forEach((r, i) => { if (r.wing) loft.add(i); });
+        }
+
+        const wallT = 0.72;
+        const slideDoor = (center, a, b, width) => {
+          const lo = a + 1.35;
+          const hi = b - width - 1.35;
+          if (hi <= lo) return [(a + b - width) * 0.5, (a + b + width) * 0.5];
+          const g = Math.max(lo, Math.min(center - width * 0.5, hi));
+          return [g, g + width];
+        };
+        const lattice = (v) => -46 + Math.round((v + 46) / 2.6) * 2.6;
+
+        rooms.forEach((r, index) => {
+          const alongZ = r.ramp === 'e' || r.ramp === 'w';
+          const span = alongZ ? (r.z1 - r.z0) : (r.x1 - r.x0);
+          const len = Math.min(r.roof / 0.4, span - 1.7);
+          const width = 4.35;
+          let gap;
+          if (!alongZ) {
+            let high = lattice(r.x0 + len + 0.9);
+            high = Math.max(r.x0 + 2.4, Math.min(high, r.x1 - 2.2));
+            const xLo = high - len;
+            const xHi = high;
+            if (r.ramp === 's') this._addWedgeRamp(xLo, xHi, r.z1 - 0.16, r.z1 - 0.16 + width, 0, r.roof, '+x', roofMat);
+            else this._addWedgeRamp(xLo, xHi, r.z0 + 0.16 - width, r.z0 + 0.16, 0, r.roof, '+x', roofMat);
+            gap = [high - 2.2, high + 2.2];
+          } else {
+            let high = lattice(r.z0 + len + 0.9);
+            high = Math.max(r.z0 + 2.4, Math.min(high, r.z1 - 2.2));
+            const zLo = high - len;
+            const zHi = high;
+            if (r.ramp === 'e') this._addWedgeRamp(r.x1 - 0.16, r.x1 - 0.16 + width, zLo, zHi, 0, r.roof, '+z', roofMat);
+            else this._addWedgeRamp(r.x0 + 0.16 - width, r.x0 + 0.16, zLo, zHi, 0, r.roof, '+z', roofMat);
+            gap = [high - 2.2, high + 2.2];
+          }
+          r.gap = gap;
+
+          const doorW = 4.5 + rng() * 0.7;
+          const midX = (r.x0 + r.x1) * 0.5 + (rng() - 0.5) * 1.5;
+          const midZ = (r.z0 + r.z1) * 0.5 + (rng() - 0.5) * 1.5;
+          const xDoor = slideDoor(midX, r.x0, r.x1, doorW);
+          const zDoor = slideDoor(midZ, r.z0, r.z1, doorW);
+          const holes = { n: [], s: [], e: [], w: [] };
+          holes[r.ramp].push(gap);
+          for (const side of r.doors) {
+            holes[side].push((side === 'e' || side === 'w') ? zDoor : xDoor);
+          }
+          if (theme === 'desert' && !r.wing && rng() < 0.75) {
+            const outer = opp[r.ramp];
+            const extra = (outer === 'e' || outer === 'w')
+              ? slideDoor(midZ + (rng() - 0.5) * 2, r.z0, r.z1, 3.3)
+              : slideDoor(midX + (rng() - 0.5) * 2, r.x0, r.x1, 3.3);
+            holes[outer].push(extra);
+          }
+
+          if (theme !== 'void') {
+            this._gapWall(r.x0, r.z1 - wallT, r.x1, r.z1, 0, r.roof, wallMat, holes.s);
+            this._gapWall(r.x0, r.z0, r.x1, r.z0 + wallT, 0, r.roof, wallMat, holes.n);
+            this._gapWall(r.x0, r.z0, r.x0 + wallT, r.z1, 0, r.roof, wallMat, holes.w);
+            this._gapWall(r.x1 - wallT, r.z0, r.x1, r.z1, 0, r.roof, wallMat, holes.e);
+            if (theme === 'maze' && !r.wing) {
+              const mx = (r.x0 + r.x1) * 0.5;
+              const gz = (r.z0 + r.z1) * 0.5;
+              this._gapWall(mx - 0.5, r.z0 + 5.6, mx + 0.5, r.z1 - 1.1, 0, Math.max(2.4, r.roof - 0.2), wallMat, [[gz - 2.3, gz + 2.3]]);
+            }
+          }
+
+          const slab = 0.3;
+          this._queueBox((r.x0 + r.x1) * 0.5, r.roof - slab, (r.z0 + r.z1) * 0.5, (r.x1 - r.x0) - 0.15, slab, (r.z1 - r.z0) - 0.15, roofMat);
+          const lipH = theme === 'void' ? 1.15 : 0.82;
+          this._lip(r.x0 + 0.15, r.z1 - 0.55, r.x1 - 0.15, r.z1 - 0.08, r.roof, lipH, wallMat, [gap].filter(() => r.ramp === 's'));
+          this._lip(r.x0 + 0.15, r.z0 + 0.08, r.x1 - 0.15, r.z0 + 0.55, r.roof, lipH, wallMat, r.ramp === 'n' ? [gap] : []);
+          this._lip(r.x0 + 0.08, r.z0 + 0.15, r.x0 + 0.55, r.z1 - 0.15, r.roof, lipH, wallMat, r.ramp === 'w' ? [gap] : []);
+          this._lip(r.x1 - 0.55, r.z0 + 0.15, r.x1 - 0.08, r.z1 - 0.15, r.roof, lipH, wallMat, r.ramp === 'e' ? [gap] : []);
+
+          // Wide stair against the wall opposite the ramp. Treads are deep enough to count as walkable steps.
+          const rise = 0.5;
+          const steps = Math.max(5, Math.round(r.roof / rise));
+          const tread = 0.92;
+          const stairW = 5.1;
+          if (!alongZ && (r.x1 - r.x0) > steps * tread + 1.5) {
+            const z = r.ramp === 's' ? r.z0 + wallT + stairW * 0.5 + 0.15 : r.z1 - wallT - stairW * 0.5 - 0.15;
+            let x = r.x0 + wallT + 0.4;
+            for (let i = 0; i < steps; i++) {
+              const sh = Math.min(r.roof, (i + 1) * rise);
+              this._queueBox(x + tread * 0.5, 0, z, tread * 0.9, sh, stairW, wallMat);
+              x += tread;
+            }
+          } else if (alongZ && (r.z1 - r.z0) > steps * tread + 1.5) {
+            const x = r.ramp === 'w' ? r.x1 - wallT - stairW * 0.5 - 0.15 : r.x0 + wallT + stairW * 0.5 + 0.15;
+            let z = r.z0 + wallT + 0.4;
+            for (let i = 0; i < steps; i++) {
+              const sh = Math.min(r.roof, (i + 1) * rise);
+              this._queueBox(x, 0, z + tread * 0.5, stairW, sh, tread * 0.9, wallMat);
+              z += tread;
+            }
+          }
+
+          if (loft.has(index) && r.roof >= 4.6) {
+            const top = Math.min(r.roof + 2.55, r.roof + ((alongZ ? (r.x1 - r.x0) : (r.z1 - r.z0)) - 2) * 0.4);
+            const riseH = top - r.roof;
+            if (riseH >= 1.4) {
+              const cw = (r.x1 - r.x0) * 0.52;
+              const cd = (r.z1 - r.z0) * 0.42;
+              const cx = r.x0 + (r.x1 - r.x0) * 0.62;
+              const cz = (r.z0 + r.z1) * 0.5;
+              const roomLen = (cx - cw * 0.5) - (r.x0 + 1.3);
+              const rlen = Math.min(riseH / 0.4, roomLen);
+              if (rlen >= 3.2) {
+                const landed = r.roof + rlen * 0.4;
+                this._queueBox(cx, landed - 0.28, cz, cw, 0.28, cd, roofMat);
+                this._addWedgeRamp(cx - cw * 0.5 - rlen, cx - cw * 0.5, cz - 1.6, cz + 1.6, r.roof, landed, '+x', roofMat);
+              }
+            }
+          }
+
+          if (r.tower) {
+            const capY = Math.max(r.roof + 3.4, 10.2);
+            const tx = r.x0 < 0 ? r.x0 + 4.2 : r.x1 - 4.2;
+            const tz = r.z0 + (r.z1 - r.z0) * 0.72;
+            this._queueBox(tx, r.roof, tz, 3.2, Math.max(0.4, capY - r.roof - 0.35), 3.2, wallMat);
+            this._queueBox(tx, capY - 0.35, tz, 6.0, 0.35, 6.0, roofMat);
+            const climb = Math.min((capY - r.roof) / 0.4, 12);
+            if (r.x0 < 0) this._addWedgeRamp(tx + 1.5, tx + 1.5 + climb, tz + 1.7, tz + 4.6, r.roof, capY, '-x', roofMat);
+            else this._addWedgeRamp(tx - 1.5 - climb, tx - 1.5, tz + 1.7, tz + 4.6, r.roof, capY, '+x', roofMat);
+            const inward = r.x0 < 0 ? 1 : -1;
+            for (let i = 0; i < 4; i++) {
+              this._queueBox(tx + inward * (4.2 + i * 2.6), r.roof + 1.05 * (i + 1) - 0.28, tz - 3.3, 2.5, 0.3, 2.5, roofMat);
+            }
+            this._queueBox(tx, capY, tz, 0.7, 1.7, 0.7, wallMat);
+          }
+        });
+
+        // Courtyard curtain. Opening is about 30m by 30m, the same order as the castle court.
+        const doorN = [-2.5, 2.5];
+        this._gapWall(-15.7, -8.75, 15.7, -8.05, 0, 4.5, wallMat, [doorN]);
+        this._gapWall(-15.7, 22.55, 15.7, 23.25, 0, 4.5, wallMat, [doorN]);
+        this._gapWall(-15.9, -8.05, -15.15, 22.55, 0, 4.5, wallMat, [[9.2, 14.2]]);
+        this._gapWall(15.15, -8.05, 15.9, 22.55, 0, 4.5, wallMat, [[9.2, 14.2]]);
+        this._lip(-15.4, -8.75, 15.4, -8.15, 4.5, 0.85, wallMat, [doorN]);
+        this._lip(-15.4, 22.65, 15.4, 23.25, 4.5, 0.85, wallMat, [doorN]);
+
+        // Roof bridges across the 3m alleys so neighboring halls share a loop.
+        const linkable = (a, b) => {
+          const xGap = Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1));
+          const zGap = Math.max(0, Math.max(a.z0, b.z0) - Math.min(a.z1, b.z1));
+          const xOver = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+          const zOver = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+          if (xGap > 0.4 && xGap < 4.2 && zOver > 6) return { axis: 'x', gap: xGap, over: zOver };
+          if (zGap > 0.4 && zGap < 6.5 && xOver > 6) return { axis: 'z', gap: zGap, over: xOver };
+          return null;
+        };
+        for (let i = 0; i < rooms.length; i++) {
+          for (let j = i + 1; j < rooms.length; j++) {
+            const hit = linkable(rooms[i], rooms[j]);
+            if (!hit) continue;
+            const a = rooms[i].roof <= rooms[j].roof ? rooms[i] : rooms[j];
+            const b = a === rooms[i] ? rooms[j] : rooms[i];
+            if (Math.abs(a.roof - b.roof) > 1.15) continue;
+            if (hit.axis === 'x') {
+              const x0 = Math.min(a.x1, b.x1) - 0.2;
+              const x1 = Math.max(a.x0, b.x0) + 0.2;
+              const zc = (Math.max(a.z0, b.z0) + Math.min(a.z1, b.z1)) * 0.5;
+              this._queueBox((Math.min(x0, x1) + Math.max(x0, x1)) * 0.5, a.roof - 0.22, zc, Math.abs(x1 - x0) + 1.6, 0.24, 3.6, roofMat);
+              if (b.roof - a.roof > 0.35) {
+                const bx = b.x0 > a.x1 ? b.x0 + 0.2 : b.x1 - 0.2 - (b.roof - a.roof) / 0.4;
+                const ex = bx + (b.roof - a.roof) / 0.4;
+                this._addWedgeRamp(Math.min(bx, ex), Math.max(bx, ex), zc - 1.5, zc + 1.5, a.roof, b.roof, b.x0 > a.x1 ? '+x' : '-x', roofMat);
+              }
+            }
+          }
+        }
+
+        if (theme === 'void') {
+          const islands = [
+            { x: -8.2, z: -5.5, w: 5.4, d: 3.1, h: 3.1, dir: '+x' },
+            { x: 0, z: -5.6, w: 5.2, d: 3.0, h: 4.2, dir: '+x' },
+            { x: 8.4, z: -5.4, w: 5.2, d: 3.1, h: 5.2, dir: '-x' },
+            { x: -11.4, z: 19.2, w: 5.4, d: 3.4, h: 6.2, dir: '+x' },
+            { x: 11.4, z: 19.2, w: 5.4, d: 3.4, h: 7.4, dir: '-x' },
+          ];
+          for (const isl of islands) {
+            this._queueBox(isl.x, isl.h - 0.28, isl.z, isl.w, 0.28, isl.d, roofMat);
+            this._queueBox(isl.x, isl.h, isl.z, 1.5, 2.2, 1.5, wallMat);
+            const len = Math.min(isl.h / 0.4, 9);
+            const xLo = isl.dir === '+x' ? isl.x - isl.w * 0.5 - len : isl.x + isl.w * 0.5;
+            const xHi = isl.dir === '+x' ? isl.x - isl.w * 0.5 : isl.x + isl.w * 0.5 + len;
+            this._addWedgeRamp(Math.min(xLo, xHi), Math.max(xLo, xHi), isl.z - 1.35, isl.z + 1.35, 0, isl.h, isl.dir, roofMat);
+          }
+        }
+
+        if (theme === 'maze') {
+          const bands = [
+            { x0: -14.2, x1: -9.4, z0: -6.2, z1: -3.6, h: 3.2 },
+            { x0: 9.4, x1: 14.2, z0: -6.2, z1: -3.6, h: 3.5 },
+            { x0: -14.2, x1: -9.6, z0: 18.4, z1: 21.2, h: 3.3 },
+            { x0: 9.6, x1: 14.2, z0: 18.4, z1: 21.2, h: 3.6 },
+          ];
+          for (const b of bands) {
+            this._queueBox((b.x0 + b.x1) * 0.5, 0, (b.z0 + b.z1) * 0.5, b.x1 - b.x0, b.h, b.z1 - b.z0, wallMat);
+            this._queueBox((b.x0 + b.x1) * 0.5, b.h - 0.22, (b.z0 + b.z1) * 0.5, (b.x1 - b.x0) + 0.6, 0.24, Math.max(2.2, (b.z1 - b.z0) + 0.4), roofMat);
+            const inner = Math.abs(b.x0) < Math.abs(b.x1) ? b.x0 : b.x1;
+            const len = Math.min(6.2, b.h / 0.4, Math.max(3, Math.abs(inner) - 1.6));
+            const far = inner + (inner > 0 ? -len : len);
+            const mz = (b.z0 + b.z1) * 0.5;
+            this._addWedgeRamp(Math.min(inner, far), Math.max(inner, far), mz - 1.2, mz + 1.2, 0, b.h, inner > far ? '+x' : '-x', roofMat);
+          }
+        }
+
+        if (theme === 'desert' || theme === 'grass') {
+          const ridges = [
+            { x: 40, z: -26, len: 9, h: 2.4, axis: 'z' },
+            { x: -40, z: -26, len: 9, h: 2.2, axis: 'z' },
+            { x: 40, z: 24, len: 8, h: 2.0, axis: 'x' },
+            { x: -40, z: 24, len: 8, h: 1.8, axis: 'x' },
+          ];
+          for (const d of ridges) {
+            if (Math.abs(d.x) > 37 && Math.abs(d.z) > 37) continue;
+            if (d.axis === 'z') {
+              this._addWedgeRamp(d.x - 2.2, d.x + 2.2, d.z - d.len * 0.5, d.z, 0, d.h, '+z', roofMat);
+              this._addWedgeRamp(d.x - 2.2, d.x + 2.2, d.z, d.z + d.len * 0.5, 0, d.h, '-z', roofMat);
+            } else {
+              this._addWedgeRamp(d.x - d.len * 0.5, d.x, d.z - 2.2, d.z + 2.2, 0, d.h, '+x', roofMat);
+              this._addWedgeRamp(d.x, d.x + d.len * 0.5, d.z - 2.2, d.z + 2.2, 0, d.h, '-x', roofMat);
+            }
+          }
+        }
+
+        if (theme === 'desert') {
+          const arches = [[0, -6.2, 'x'], [0, 25.2, 'x'], [-13.4, 4.2, 'z'], [13.4, 16.4, 'z']];
+          for (const [x, z, axis] of arches) {
+            if (axis === 'x') {
+              this._queueBox(x - 3.1, 0, z, 1.1, 3.3, 1.1, wallMat);
+              this._queueBox(x + 3.1, 0, z, 1.1, 3.3, 1.1, wallMat);
+              this._queueBox(x, 3.3, z, 7.2, 0.7, 1.15, wallMat);
+            } else {
+              this._queueBox(x, 0, z - 2.6, 1.1, 3.3, 1.1, wallMat);
+              this._queueBox(x, 0, z + 2.6, 1.1, 3.3, 1.1, wallMat);
+              this._queueBox(x, 3.3, z, 1.15, 0.7, 6.4, wallMat);
+            }
+          }
+        }
+
+        const props = [];
+        const prop = (x, z, w, h, d) => {
+          if (this._keepout(x, z)) return;
+          if (Math.abs(x) > 39 && Math.abs(z) > 39) return;
+          props.push({ x, y: 0, z, w, h, d });
+        };
+        if (theme === 'cemetery') {
+          for (const r of rooms) {
+            prop(r.x0 + 2.4, r.z0 + 2.4, 1.3, 1.05, 0.7);
+            prop(r.x1 - 2.4, r.z1 - 2.6, 1.2, 1.2, 0.65);
+          }
+        } else if (theme === 'hospital') {
+          for (const r of rooms) prop((r.x0 + r.x1) * 0.5, (r.z0 + r.z1) * 0.5 + 1.6, 1.9, 0.75, 0.8);
+        } else if (theme === 'jungle') {
+          for (const r of rooms) {
+            prop(r.x0 - 1.4, r.z0 - 1.4, 1.25, 6.5, 1.25);
+            prop(r.x1 + 1.4, r.z1 + 1.2, 1.15, 7.2, 1.15);
+          }
+          prop(40, -24, 1.4, 8, 1.4);
+          prop(-40, -24, 1.3, 7.4, 1.3);
+        } else if (theme === 'grass') {
+          const rocks = [[40, -24], [-40, -24], [40, 24], [-40, 24], [28, -40], [-28, -40], [8, 40], [-8, 40]];
+          for (const [x, z] of rocks) prop(x, z, 2.2, 1.5, 1.7);
+        } else if (theme === 'city') {
+          for (const r of rooms.filter((n) => n.wing)) {
+            prop(r.x0 + 3.5, r.z0 + 3.5, 0.7, r.roof - 0.4, 0.7);
+            prop(r.x1 - 3.5, r.z0 + 3.5, 0.7, r.roof - 0.4, 0.7);
+            prop(r.x0 + 3.5, r.z1 - 3.5, 0.7, r.roof - 0.4, 0.7);
+            prop(r.x1 - 3.5, r.z1 - 3.5, 0.7, r.roof - 0.4, 0.7);
+          }
+        }
+        this._addInstances(props, theme === 'jungle' ? wallMat : roofMat);
+
+        this._flushQueued();
+
+        if (theme === 'shifting') {
+          const halls = rooms.filter((r) => !r.wing);
+          halls.slice(0, 6).forEach((r, i) => {
+            const cx = (r.x0 + r.x1) * 0.5;
+            const cz = (r.z0 + r.z1) * 0.5 + (r.ramp === 's' ? 2.4 : r.ramp === 'n' ? -2.4 : 0);
+            const mesh = this._addBox(cx, 0, cz, 2.2, 3.3, 2.2, wallMat);
+            const box = this.physics.boxes[this.physics.boxes.length - 1];
+            box.dynamic = true;
+            const roomHalf = (r.x1 - r.x0) * 0.5 - 3.4;
+            this._movers.push({
+              mesh,
+              box,
+              axis: 'x',
+              amp: Math.max(1.3, Math.min(2.8, roomHalf)),
+              speed: 0.32 + (i % 3) * 0.07,
+              phase: rng() * Math.PI * 2,
+              ox: cx,
+              oz: cz,
+              oy: mesh.position.y,
+              hw: 1.1,
+              hd: 1.1,
+            });
+          });
+        }
       }
 
       _layoutMovers(t) {
@@ -4249,15 +4392,7 @@
         }, 0xffffff, 3);
         this._floor(floorMat);
         this._perimeter(wallMat, wallMat);
-        if (nextId === 'maze') this._buildMaze(rng, wallMat);
-        else if (nextId === 'city') this._buildCity(rng, wallMat);
-        else if (nextId === 'cemetery') this._buildCemetery(rng, wallMat, floorMat);
-        else if (nextId === 'hospital') this._buildHospital(rng, wallMat, floorMat);
-        else if (nextId === 'desert') this._buildDesert(rng, floorMat);
-        else if (nextId === 'jungle') this._buildJungle(rng, wallMat, floorMat);
-        else if (nextId === 'grass') this._buildGrass(rng, floorMat, wallMat);
-        else if (nextId === 'void') this._buildVoid(wallMat);
-        else if (nextId === 'shifting') this._buildShifting(rng, wallMat);
+        this._buildStronghold(rng, nextId, wallMat, floorMat);
         this._scatterSpawns();
         return true;
       }
@@ -10675,8 +10810,132 @@
       }
 
       if (NET.mode !== 'solo') netTick(dt);
+      if (window.__nbaCam) {
+        const c = window.__nbaCam;
+        camera.up.set(c.ux || 0, c.uy == null ? 1 : c.uy, c.uz || 0);
+        camera.position.set(c.x, c.y, c.z);
+        camera.lookAt(c.tx, c.ty, c.tz);
+        if (c.fov && camera.fov !== c.fov) {
+          camera.fov = c.fov;
+          camera.updateProjectionMatrix();
+        }
+        if (c.nofog) scene.fog.density = 0.0006;
+      } else if (camera.fov !== 60) {
+        camera.fov = 60;
+        camera.updateProjectionMatrix();
+      }
       renderer.render(scene, camera);
     }
+
+    function nbaCoverMetrics() {
+      const min = -48;
+      const n = 96;
+      const covered = new Uint8Array(n * n);
+      const mark = (x0w, x1w, z0w, z1w) => {
+        const x0 = Math.max(0, Math.floor(x0w - min));
+        const x1 = Math.min(n - 1, Math.floor(x1w - min - 0.001));
+        const z0 = Math.max(0, Math.floor(z0w - min));
+        const z1 = Math.min(n - 1, Math.floor(z1w - min - 0.001));
+        for (let z = z0; z <= z1; z++) {
+          for (let x = x0; x <= x1; x++) covered[z * n + x] = 1;
+        }
+      };
+      const platforms = [];
+      for (const b of physics.boxes) {
+        if (b.maxY <= 0.2) continue;
+        const cx = (b.minX + b.maxX) * 0.5;
+        const cz = (b.minZ + b.maxZ) * 0.5;
+        const bw = b.maxX - b.minX;
+        const bd = b.maxZ - b.minZ;
+        if (Math.abs(cx) > 49.2 && bw < 4) continue;
+        if (Math.abs(cz) > 49.2 && bd < 4) continue;
+        if (bw > 90 || bd > 90) continue;
+        mark(b.minX, b.maxX, b.minZ, b.maxZ);
+        const area = bw * bd;
+        if (!b.dynamic && b.maxY >= 0.9 && b.maxY <= 14 && area >= 4) {
+          const top = physics.getGroundHeightBelow(cx, cz, b.maxY + 0.05, 0.15);
+          if (top >= b.maxY - 0.08) platforms.push(Math.round(b.maxY * 10) / 10);
+        }
+      }
+      for (const r of physics.ramps) mark(r.minX, r.maxX, r.minZ, r.maxZ);
+      let coverCount = 0;
+      for (let i = 0; i < covered.length; i++) if (covered[i]) coverCount++;
+      const hist = new Int16Array(n);
+      let openRect = 0;
+      let openW = 0;
+      let openH = 0;
+      const heights = new Int16Array(n + 1);
+      for (let z = 0; z < n; z++) {
+        for (let x = 0; x < n; x++) hist[x] = covered[z * n + x] ? 0 : hist[x] + 1;
+        for (let x = 0; x < n; x++) heights[x] = hist[x];
+        heights[n] = 0;
+        const stack = [-1];
+        for (let i = 0; i <= n; i++) {
+          const h = heights[i];
+          while (stack.length > 1 && heights[stack[stack.length - 1]] > h) {
+            const height = heights[stack.pop()];
+            const width = i - stack[stack.length - 1] - 1;
+            const area = height * width;
+            if (area > openRect) { openRect = area; openW = width; openH = height; }
+          }
+          stack.push(i);
+        }
+      }
+      const dist = new Float32Array(n * n);
+      dist.fill(999);
+      for (let i = 0; i < covered.length; i++) if (covered[i]) dist[i] = 0;
+      for (let z = 0; z < n; z++) {
+        for (let x = 0; x < n; x++) {
+          const i = z * n + x;
+          if (x > 0) dist[i] = Math.min(dist[i], dist[i - 1] + 1);
+          if (z > 0) dist[i] = Math.min(dist[i], dist[i - n] + 1);
+          if (x > 0 && z > 0) dist[i] = Math.min(dist[i], dist[i - n - 1] + 1.4142);
+          if (x + 1 < n && z > 0) dist[i] = Math.min(dist[i], dist[i - n + 1] + 1.4142);
+        }
+      }
+      for (let z = n - 1; z >= 0; z--) {
+        for (let x = n - 1; x >= 0; x--) {
+          const i = z * n + x;
+          if (x + 1 < n) dist[i] = Math.min(dist[i], dist[i + 1] + 1);
+          if (z + 1 < n) dist[i] = Math.min(dist[i], dist[i + n] + 1);
+          if (x + 1 < n && z + 1 < n) dist[i] = Math.min(dist[i], dist[i + n + 1] + 1.4142);
+          if (x > 0 && z + 1 < n) dist[i] = Math.min(dist[i], dist[i + n - 1] + 1.4142);
+        }
+      }
+      let distSum = 0;
+      let maxDist = 0;
+      for (let i = 0; i < dist.length; i++) {
+        distSum += dist[i];
+        if (dist[i] < 900 && dist[i] > maxDist) maxDist = dist[i];
+      }
+      const bands = { h1: 0, h2: 0, h4: 0, h6: 0, h8: 0 };
+      for (const y of platforms) {
+        if (y < 2) bands.h1++;
+        else if (y < 4) bands.h2++;
+        else if (y < 6) bands.h4++;
+        else if (y < 8) bands.h6++;
+        else bands.h8++;
+      }
+      return {
+        cells: n * n,
+        coverage: Math.round((coverCount / (n * n)) * 1000) / 10,
+        openRect,
+        openRectSize: [openW, openH],
+        openCircleR: Math.round(maxDist * 10) / 10,
+        avgDist: Math.round((distSum / (n * n)) * 100) / 100,
+        platforms: platforms.length,
+        bands,
+        ramps: physics.ramps.length,
+        boxes: physics.boxes.length,
+        movers: world._movers.length,
+      };
+    }
+
+    window.__nbaLoadMap = (id, seed) => {
+      world.loadMap(id, seed | 0 || 1);
+      navGraph.rebuild(world.mapId);
+      return { id: world.mapId, seed: world.mapSeed, name: world.mapName };
+    };
 
     // Read-only debug snapshot for smoke tests / the browser console: window.__nbaDebug()
     window.__nbaDebug = () => ({
@@ -10729,6 +10988,7 @@
       },
       botPick: selectedBotId() || 'random',
       pos: [r2(controller.position.x), r2(controller.position.y), r2(controller.position.z)],
+      cover: nbaCoverMetrics(),
     });
 
     async function start() {
