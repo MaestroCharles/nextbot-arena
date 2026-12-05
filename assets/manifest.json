@@ -36,6 +36,11 @@
       "file": "nextbot_gigachad.webp"
     },
     {
+      "id": "nextbot_gipsy_danger.webp",
+      "name": "Nextbot Gipsy Danger",
+      "file": "nextbot_gipsy_danger.webp"
+    },
+    {
       "id": "nextbot_glowface.png",
       "name": "Nextbot Glowface",
       "file": "nextbot_glowface.png"
@@ -266,6 +271,11 @@
       "id": "nextbot_gigachad.mp3",
       "name": "Nextbot Gigachad",
       "file": "nextbot_gigachad.mp3"
+    },
+    {
+      "id": "nextbot_gipsy_danger.mp3",
+      "name": "Nextbot Gipsy Danger",
+      "file": "nextbot_gipsy_danger.mp3"
     },
     {
       "id": "nextbot_glowface.mp3",
