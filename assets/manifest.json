@@ -1,6 +1,11 @@
 {
   "bots": [
     {
+      "id": "nextbot_alex_jones.webp",
+      "name": "Nextbot Alex Jones",
+      "file": "nextbot_alex_jones.webp"
+    },
+    {
       "id": "nextbot_angry_bird.webp",
       "name": "Nextbot Angry Bird",
       "file": "nextbot_angry_bird.webp"
