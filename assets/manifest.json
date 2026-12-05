@@ -36,6 +36,11 @@
       "file": "nextbot_david_goggins.webp"
     },
     {
+      "id": "nextbot_doomguy.webp",
+      "name": "Nextbot Doomguy",
+      "file": "nextbot_doomguy.webp"
+    },
+    {
       "id": "nextbot_gigachad.webp",
       "name": "Nextbot Gigachad",
       "file": "nextbot_gigachad.webp"
@@ -276,6 +281,11 @@
       "id": "nextbot_david_goggins.mp3",
       "name": "Nextbot David Goggins",
       "file": "nextbot_david_goggins.mp3"
+    },
+    {
+      "id": "nextbot_doomguy.mp3",
+      "name": "Nextbot Doomguy",
+      "file": "nextbot_doomguy.mp3"
     },
     {
       "id": "nextbot_gigachad.mp3",
