@@ -396,20 +396,6 @@
       transform: translateY(1px);
     }
 
-    .drawer-media-line {
-      font-family: var(--font-body);
-      font-size: 10px;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--text-ash);
-      text-align: left;
-      margin-bottom: 10px;
-      max-width: none;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
     .start-wait {
       display: none;
       font-family: var(--font-type);
@@ -421,6 +407,51 @@
 
     body.net-guest .start-wait { display: block; }
     body.net-guest #btn-start-game { display: none; }
+
+    .diff-picker {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      width: min(320px, 100%);
+    }
+
+    .diff-btn {
+      padding: 8px 6px;
+      border-radius: 1px;
+      border: 1px solid rgba(168, 156, 138, 0.26);
+      border-left: 3px solid rgba(168, 156, 138, 0.45);
+      background: rgba(12, 12, 15, 0.82);
+      color: #a89f92;
+      font-family: var(--font-title);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .diff-btn.is-on {
+      border-color: rgba(185, 28, 28, 0.78);
+      border-left-color: #dc2626;
+      background: rgba(74, 12, 15, 0.78);
+      color: #f0e8dc;
+    }
+
+    .diff-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .diff-note {
+      margin: 0;
+      font-family: var(--font-type);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: #9e9589;
+      text-align: center;
+    }
+
+    .diff-note[hidden] { display: none; }
 
     /* 5-Second Spawn Countdown Strip */
     #countdown-badge {
@@ -971,66 +1002,12 @@
       transform: translateX(-50%) translateY(0);
     }
 
-    /* Top-right Tuning Toggle Button */
-    .tuning-toggle {
-      position: fixed;
-      top: 16px;
-      right: 18px;
-      z-index: 35;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-ash);
-      border-radius: 1px;
-      padding: 8px 13px;
-      color: var(--text-bone);
-      font-family: var(--font-body);
-      font-size: 11px;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      cursor: pointer;
-      transition: background 0.18s, border-color 0.18s, color 0.18s;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.62);
-    }
-
-    .tuning-toggle:hover {
-      background: rgba(24, 12, 14, 0.92);
-      border-color: var(--border-blood);
-      color: #f0e8dc;
-    }
-
-    .tuning-toggle:active {
-      transform: translateY(1px);
-    }
-
-    /* Slide-out Field Tuning Dossier Drawer */
-    .tuning-drawer {
-      position: fixed;
-      top: 60px;
-      right: 18px;
-      width: min(286px, calc(100vw - 28px));
-      max-height: calc(100vh - 82px);
+    .menu-actions.menu-dev-screen {
+      max-width: min(420px, 100%);
+      max-height: min(68vh, 720px);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      touch-action: pan-y;
-      background: var(--bg-panel-deep);
-      border: 1px solid var(--border-ash);
-      border-top: 2px solid var(--border-blood);
-      border-radius: 1px;
-      padding: 16px;
-      z-index: 32;
-      box-shadow: 0 20px 54px rgba(0, 0, 0, 0.85);
-      transform: translateX(320px);
-      opacity: 0;
-      pointer-events: none;
-      transition: transform 0.26s ease, opacity 0.22s ease;
-    }
-
-    .tuning-drawer.open {
-      transform: translateX(0);
-      opacity: 1;
-      pointer-events: auto;
+      padding-right: 4px;
     }
 
     .drawer-header {
@@ -1431,18 +1408,6 @@
         top: 50px;
       }
 
-      .tuning-toggle {
-        top: 12px;
-        right: 12px;
-        padding: 7px 11px;
-        font-size: 10px;
-      }
-
-      .tuning-drawer {
-        top: 54px;
-        right: 12px;
-      }
-
       .banner-toast {
         top: 54px;
         font-size: 11px;
@@ -1463,8 +1428,6 @@
     body.in-main-menu #start-overlay,
     body.in-main-menu #countdown-badge,
     body.in-main-menu #dash-hud,
-    body.in-main-menu #btn-tuning-toggle,
-    body.in-main-menu #tuning-drawer,
     body.in-main-menu #hud-bottom,
     body.in-main-menu #mobile-controls {
       opacity: 0 !important;
@@ -1733,6 +1696,7 @@
           <span>Supreme Brainrot Mode</span>
           <span class="brainrot-state" id="brainrot-state">Off</span>
         </button>
+        <button class="btn-menu-secondary" id="btn-developer" type="button">Developer</button>
         <button class="btn-menu-secondary" id="btn-quit-game" type="button">Quit</button>
       </div>
       <div class="menu-actions menu-net-panel" id="menu-net-panel" hidden>
@@ -1755,6 +1719,153 @@
         <div class="bot-pick-grid" id="bot-pick-grid" role="group" aria-label="Nextbot faces"></div>
         <button class="btn-menu-secondary" id="btn-bot-pick-back" type="button">Back</button>
       </div>
+          <div class="menu-actions menu-dev-screen" id="tuning-drawer" hidden>
+        <div class="drawer-header">
+          <span class="drawer-title">Developer</span>
+        </div>
+
+        <div class="drawer-tabs">
+          <button class="tab-btn active" id="tab-btn-movement" type="button">Movement</button>
+          <button class="tab-btn bot-tab" id="tab-btn-bot" type="button">Chaser Bot</button>
+        </div>
+
+        <!-- MOVEMENT TAB -->
+        <div class="tab-panel active" id="tab-panel-movement">
+          <div class="drawer-telemetry">
+            <span>Spd <span class="hud-stat-val" id="stat-speed">0.0</span></span>
+            <span>State <span class="hud-stat-val" id="stat-state">IDLE</span></span>
+            <span>Alt <span class="hud-stat-val" id="stat-alt">0.0m</span></span>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Walk Speed</span>
+              <span class="slider-value" id="val-walkSpeed">5.2</span>
+            </div>
+            <input type="range" id="slider-walkSpeed" min="3.0" max="9.0" step="0.1" value="5.2" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Sprint Speed</span>
+              <span class="slider-value" id="val-sprintSpeed">8.8</span>
+            </div>
+            <input type="range" id="slider-sprintSpeed" min="5.0" max="14.0" step="0.1" value="8.8" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Jump Force</span>
+              <span class="slider-value" id="val-jumpForce">9.6</span>
+            </div>
+            <input type="range" id="slider-jumpForce" min="5.0" max="16.0" step="0.2" value="9.6" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Gravity</span>
+              <span class="slider-value" id="val-gravity">24.0</span>
+            </div>
+            <input type="range" id="slider-gravity" min="10.0" max="42.0" step="0.5" value="24.0" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Acceleration</span>
+              <span class="slider-value" id="val-acceleration">34.0</span>
+            </div>
+            <input type="range" id="slider-acceleration" min="10.0" max="60.0" step="1.0" value="34.0" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Air Control</span>
+              <span class="slider-value" id="val-airAcceleration">18.0</span>
+            </div>
+            <input type="range" id="slider-airAcceleration" min="4.0" max="36.0" step="1.0" value="18.0" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Camera Smoothness</span>
+              <span class="slider-value" id="val-cameraSmoothness">11.0</span>
+            </div>
+            <input type="range" id="slider-cameraSmoothness" min="3.0" max="24.0" step="0.5" value="11.0" />
+          </div>
+
+          <div class="drawer-actions">
+            <button class="btn-action" id="btn-reset-defaults" type="button">Reset Defaults</button>
+          </div>
+        </div>
+
+        <!-- CHASER BOT TAB -->
+        <div class="tab-panel" id="tab-panel-bot">
+          <div class="bot-telemetry-grid">
+            <div class="telemetry-cell"><span>Dist</span><span class="val crimson" id="bot-stat-dist">--</span></div>
+            <div class="telemetry-cell"><span>Survived</span><span class="val" id="bot-stat-time">0.0s</span></div>
+            <div class="telemetry-cell"><span>Best</span><span class="val" id="bot-stat-best">0.0s</span></div>
+            <div class="telemetry-cell"><span>Caught</span><span class="val crimson" id="bot-stat-caught">0</span></div>
+          </div>
+
+          <div class="drawer-actions" style="margin-top: 0; margin-bottom: 12px; padding-top: 0; border-top: none;">
+            <button class="btn-action danger" id="btn-bot-toggle" type="button">Pause Bot (B)</button>
+            <button class="btn-action" id="btn-bot-respawn" type="button">Respawn Far (R)</button>
+          </div>
+
+          <div class="slider-label-row" style="margin-bottom: 6px;">
+            <span>Difficulty Preset</span>
+            <span class="slider-value" id="val-botPreset">Standard</span>
+          </div>
+          <div class="preset-grid">
+            <button class="preset-btn" data-preset="casual" type="button">Casual</button>
+            <button class="preset-btn active" data-preset="standard" type="button">Standard</button>
+            <button class="preset-btn" data-preset="relentless" type="button">Relentless</button>
+            <button class="preset-btn" data-preset="nightmare" type="button">Nightmare</button>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Bot Speed (m/s)</span>
+              <span class="slider-value" id="val-botSpeed">8.2</span>
+            </div>
+            <input type="range" id="slider-botSpeed" min="4.0" max="13.0" step="0.1" value="8.2" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Intercept Lead</span>
+              <span class="slider-value" id="val-botIntercept">0.45</span>
+            </div>
+            <input type="range" id="slider-botIntercept" min="0.0" max="1.0" step="0.05" value="0.45" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Path Refresh (s)</span>
+              <span class="slider-value" id="val-botRefresh">0.24</span>
+            </div>
+            <input type="range" id="slider-botRefresh" min="0.08" max="0.80" step="0.02" value="0.24" />
+          </div>
+
+          <label class="toggle-row">
+            <span>Show A* Path</span>
+            <input type="checkbox" id="toggle-show-path" />
+          </label>
+
+          <label class="toggle-row">
+            <span>Proximity Audio</span>
+            <input type="checkbox" id="toggle-bot-audio" checked />
+          </label>
+
+          <label class="toggle-row">
+            <span>Supreme Brainrot Mode</span>
+            <input type="checkbox" id="toggle-brainrot" />
+          </label>
+
+        </div>
+        <button class="btn-menu-secondary" id="btn-dev-back" type="button">Back</button>
+      </div>
+
     </div>
   </div>
 
@@ -1778,6 +1889,13 @@
   <div id="start-overlay" class="visible" role="region" aria-label="Start Round">
     <div class="start-hint">Explore the grounds — press <strong>Begin</strong> for a 5s head start</div>
     <button class="btn-start-game" id="btn-start-game" type="button">Begin</button>
+    <div class="diff-picker" id="diff-picker" role="group" aria-label="Difficulty">
+      <button class="diff-btn" type="button" data-diff="chud" aria-pressed="false">Chud</button>
+      <button class="diff-btn is-on" type="button" data-diff="chiller" aria-pressed="true">Chiller</button>
+      <button class="diff-btn" type="button" data-diff="aura" aria-pressed="false">Aura Farmer</button>
+      <button class="diff-btn" type="button" data-diff="freaky" aria-pressed="false">Freaky Mode</button>
+    </div>
+    <p class="diff-note" id="diff-note" hidden>Host picks difficulty</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
   </div>
 
@@ -1828,166 +1946,6 @@
   <!-- Summit / Status Toast -->
   <div class="banner-toast" id="banner-toast">Pointer locked — Press ESC to unlock</div>
 
-  <!-- Top-Right Tuning Toggle -->
-  <button class="tuning-toggle" id="btn-tuning-toggle" type="button">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
-      <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
-      <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
-      <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line>
-      <line x1="17" y1="16" x2="23" y2="16"></line>
-    </svg>
-    <span>Tuning<span class="pc-only"> (T)</span></span>
-  </button>
-
-  <!-- Right-Side Tuning Drawer -->
-  <div class="tuning-drawer" id="tuning-drawer">
-    <div class="drawer-header">
-      <span class="drawer-title">Field Tuning</span>
-    </div>
-
-    <div class="drawer-tabs">
-      <button class="tab-btn active" id="tab-btn-movement" type="button">Movement</button>
-      <button class="tab-btn bot-tab" id="tab-btn-bot" type="button">Chaser Bot</button>
-    </div>
-
-    <!-- MOVEMENT TAB -->
-    <div class="tab-panel active" id="tab-panel-movement">
-      <div class="drawer-telemetry">
-        <span>Spd <span class="hud-stat-val" id="stat-speed">0.0</span></span>
-        <span>State <span class="hud-stat-val" id="stat-state">IDLE</span></span>
-        <span>Alt <span class="hud-stat-val" id="stat-alt">0.0m</span></span>
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Walk Speed</span>
-          <span class="slider-value" id="val-walkSpeed">5.2</span>
-        </div>
-        <input type="range" id="slider-walkSpeed" min="3.0" max="9.0" step="0.1" value="5.2" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Sprint Speed</span>
-          <span class="slider-value" id="val-sprintSpeed">8.8</span>
-        </div>
-        <input type="range" id="slider-sprintSpeed" min="5.0" max="14.0" step="0.1" value="8.8" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Jump Force</span>
-          <span class="slider-value" id="val-jumpForce">9.6</span>
-        </div>
-        <input type="range" id="slider-jumpForce" min="5.0" max="16.0" step="0.2" value="9.6" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Gravity</span>
-          <span class="slider-value" id="val-gravity">24.0</span>
-        </div>
-        <input type="range" id="slider-gravity" min="10.0" max="42.0" step="0.5" value="24.0" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Acceleration</span>
-          <span class="slider-value" id="val-acceleration">34.0</span>
-        </div>
-        <input type="range" id="slider-acceleration" min="10.0" max="60.0" step="1.0" value="34.0" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Air Control</span>
-          <span class="slider-value" id="val-airAcceleration">18.0</span>
-        </div>
-        <input type="range" id="slider-airAcceleration" min="4.0" max="36.0" step="1.0" value="18.0" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Camera Smoothness</span>
-          <span class="slider-value" id="val-cameraSmoothness">11.0</span>
-        </div>
-        <input type="range" id="slider-cameraSmoothness" min="3.0" max="24.0" step="0.5" value="11.0" />
-      </div>
-
-      <div class="drawer-actions">
-        <button class="btn-action" id="btn-reset-defaults" type="button">Reset Defaults</button>
-      </div>
-    </div>
-
-    <!-- CHASER BOT TAB -->
-    <div class="tab-panel" id="tab-panel-bot">
-      <div class="bot-telemetry-grid">
-        <div class="telemetry-cell"><span>Dist</span><span class="val crimson" id="bot-stat-dist">--</span></div>
-        <div class="telemetry-cell"><span>Survived</span><span class="val" id="bot-stat-time">0.0s</span></div>
-        <div class="telemetry-cell"><span>Best</span><span class="val" id="bot-stat-best">0.0s</span></div>
-        <div class="telemetry-cell"><span>Caught</span><span class="val crimson" id="bot-stat-caught">0</span></div>
-      </div>
-
-      <div class="drawer-actions" style="margin-top: 0; margin-bottom: 12px; padding-top: 0; border-top: none;">
-        <button class="btn-action danger" id="btn-bot-toggle" type="button">Pause Bot (B)</button>
-        <button class="btn-action" id="btn-bot-respawn" type="button">Respawn Far (R)</button>
-      </div>
-
-      <div class="slider-label-row" style="margin-bottom: 6px;">
-        <span>Difficulty Preset</span>
-        <span class="slider-value" id="val-botPreset">Standard</span>
-      </div>
-      <div class="preset-grid">
-        <button class="preset-btn" data-preset="casual" type="button">Casual</button>
-        <button class="preset-btn active" data-preset="standard" type="button">Standard</button>
-        <button class="preset-btn" data-preset="relentless" type="button">Relentless</button>
-        <button class="preset-btn" data-preset="nightmare" type="button">Nightmare</button>
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Bot Speed (m/s)</span>
-          <span class="slider-value" id="val-botSpeed">8.2</span>
-        </div>
-        <input type="range" id="slider-botSpeed" min="4.0" max="13.0" step="0.1" value="8.2" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Intercept Lead</span>
-          <span class="slider-value" id="val-botIntercept">0.45</span>
-        </div>
-        <input type="range" id="slider-botIntercept" min="0.0" max="1.0" step="0.05" value="0.45" />
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-label-row">
-          <span>Path Refresh (s)</span>
-          <span class="slider-value" id="val-botRefresh">0.24</span>
-        </div>
-        <input type="range" id="slider-botRefresh" min="0.08" max="0.80" step="0.02" value="0.24" />
-      </div>
-
-      <label class="toggle-row">
-        <span>Show A* Path</span>
-        <input type="checkbox" id="toggle-show-path" />
-      </label>
-
-      <label class="toggle-row">
-        <span>Proximity Audio</span>
-        <input type="checkbox" id="toggle-bot-audio" checked />
-      </label>
-
-      <label class="toggle-row">
-        <span>Supreme Brainrot Mode</span>
-        <input type="checkbox" id="toggle-brainrot" />
-      </label>
-
-      <div class="drawer-media-line" id="drawer-media-line"></div>
-    </div>
-  </div>
-
   <!-- Evade Dash Cooldown Indicator -->
   <div id="dash-hud" class="ready">
     <div class="dash-hud-row">
@@ -1999,7 +1957,7 @@
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
   <div class="hud-bottom" id="hud-bottom">
-    WASD Move &bull; Shift Sprint &bull; Space Jump &bull; Q Evade Dash &bull; Click/Drag Look &bull; Scroll Zoom &bull; T Tuning &bull; B Toggle Bot (solo) &bull; R Respawn Bot (solo) &bull; Space Next Spectate &bull; C Controls
+    WASD Move &bull; Shift Sprint &bull; Space Jump &bull; Q Evade Dash &bull; Click/Drag Look &bull; Scroll Zoom &bull; B Toggle Bot (solo) &bull; R Respawn Bot (solo) &bull; Space Next Spectate &bull; C Controls
   </div>
 
   <!-- Non-Obtrusive Mobile Touch Controls (Visible only on phones/tablets) -->
@@ -2113,6 +2071,19 @@
         try { window.localStorage.setItem(`nba-${key}`, String(value)); } catch (_) {}
       },
     };
+
+    // Player-facing pace. Multiplies the developer bot-speed value. Normal is today's speed.
+    const DIFFICULTY_MULT = {
+      chud: 0.75,
+      chiller: 1,
+      aura: 1.3,
+      freaky: 1.6,
+    };
+    let difficultyId = 'chiller';
+    {
+      const savedDifficulty = NBA_STORAGE.get('difficulty', 'chiller');
+      if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
+    }
 
     // =========================================================================
     // 2. PROCEDURAL CANVAS2D TEXTURE GENERATOR
@@ -5720,7 +5691,8 @@
       }
 
       getEffectiveSpeed() {
-        return BOT_CONFIG.speed * (this.isPrimary ? this.speedMultiplier : 1.0);
+        const pace = DIFFICULTY_MULT[difficultyId] || 1;
+        return BOT_CONFIG.speed * pace * (this.isPrimary ? this.speedMultiplier : 1.0);
       }
 
       dispose() {
@@ -6814,7 +6786,6 @@
       },
     };
 
-    const drawerMediaLineEl = document.getElementById('drawer-media-line');
     let currentMedia = { bot: null, audio: null };
     let mediaStatus = { botFailed: false, audioFailed: false };
     let mediaToken = 0;
@@ -6826,16 +6797,7 @@
     let chaseTrackToken = 0;
     let chaseSongBot = null;
 
-    const updateMediaLabels = () => {
-      const shownBotId = (chaseSongBot && chaseSongBot.faceId) ? chaseSongBot.faceId : currentMedia.bot;
-      const shownAudioId = activeChaseTrackId === undefined ? currentMedia.audio : activeChaseTrackId;
-      const botEntry = MediaLibrary.find('bots', shownBotId);
-      const audioEntry = MediaLibrary.find('audio', shownAudioId);
-      const botName = botEntry && !mediaStatus.botFailed ? botEntry.name : PROCEDURAL_BOT_NAME;
-      const audioName = audioEntry && !mediaStatus.audioFailed ? audioEntry.name : PROCEDURAL_AUDIO_NAME;
-      const text = `Tonight: ${botName} · ${audioName}`;
-      if (drawerMediaLineEl) drawerMediaLineEl.textContent = text;
-    };
+    const updateMediaLabels = () => {};
 
     // One decoded buffer per manifest id, shared by the single bus and every brainrot voice.
     const chaseBufferLoads = new Map();
@@ -7250,7 +7212,6 @@
     const botStatCaught = document.getElementById('bot-stat-caught');
     const hudBottom = document.getElementById('hud-bottom');
     const drawer = document.getElementById('tuning-drawer');
-    const btnToggle = document.getElementById('btn-tuning-toggle');
     const btnResetDefaults = document.getElementById('btn-reset-defaults');
 
     // Tab switching inside Tuning drawer
@@ -7372,19 +7333,11 @@
     btnBotRespawn.addEventListener('click', respawnBotFar);
 
     // Prevent UI interactions from triggering canvas pointer lock or drag
-    [btnToggle, drawer, gameOverOverlay, startOverlay, document.getElementById('room-panel'), document.getElementById('spectate-banner')].forEach((el) => {
+    [drawer, gameOverOverlay, startOverlay, document.getElementById('room-panel'), document.getElementById('spectate-banner')].forEach((el) => {
+      if (!el) return;
       el.addEventListener('mousedown', (e) => e.stopPropagation());
       el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     });
-
-    const toggleDrawer = () => {
-      drawer.classList.toggle('open');
-      if (drawer.classList.contains('open') && document.pointerLockElement && document.exitPointerLock) {
-        try { document.exitPointerLock(); } catch (_) {}
-      }
-    };
-
-    btnToggle.addEventListener('click', toggleDrawer);
 
     const sliderKeys = [
       'walkSpeed',
@@ -7440,9 +7393,6 @@
       } else if (e.code === 'KeyB') {
         e.preventDefault();
         toggleBotActive();
-      } else if (e.code === 'KeyT') {
-        e.preventDefault();
-        toggleDrawer();
       } else if (e.code === 'KeyC') {
         e.preventDefault();
         hudBottom.classList.toggle('visible');
@@ -7895,16 +7845,18 @@
     function showMenuPanel(which, keepStatus = false) {
       const isNet = which === 'host' || which === 'join';
       const isBots = which === 'bots';
-      menuActionsMain.hidden = isNet || isBots;
+      const isDev = which === 'dev';
+      menuActionsMain.hidden = isNet || isBots || isDev;
       menuNetPanel.hidden = !isNet;
       if (menuBotScreen) menuBotScreen.hidden = !isBots;
+      if (drawer) drawer.hidden = !isDev;
       if (btnOpenBotPick) {
-        btnOpenBotPick.hidden = isBots;
+        btnOpenBotPick.hidden = isBots || isDev;
         btnOpenBotPick.disabled = which === 'join';
       }
       if (menuBotNote) menuBotNote.hidden = which !== 'join';
       mainMenuOverlay.classList.toggle('choosing', isBots);
-      if (isBots) return;
+      if (isBots || isDev) return;
       if (!isNet) return;
       menuNetMode = which;
       menuNetTitle.textContent = which === 'host' ? 'Host a Room' : 'Join a Room';
@@ -7956,6 +7908,21 @@
       btnBotPickBack.addEventListener('click', (e) => {
         e.stopPropagation();
         showMenuPanel(botScreenReturn, true);
+      });
+    }
+
+    const btnDeveloper = document.getElementById('btn-developer');
+    const btnDevBack = document.getElementById('btn-dev-back');
+    if (btnDeveloper) {
+      btnDeveloper.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showMenuPanel('dev');
+      });
+    }
+    if (btnDevBack) {
+      btnDevBack.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showMenuPanel('main');
       });
     }
 
@@ -8668,7 +8635,35 @@
       sp: p.spectator ? 1 : 0,
     }));
 
+    const syncDifficultyUI = () => {
+      const guest = NET.mode === 'guest';
+      const note = document.getElementById('diff-note');
+      const picker = document.getElementById('diff-picker');
+      if (note) note.hidden = !guest;
+      if (!picker) return;
+      for (const btn of picker.querySelectorAll('.diff-btn')) {
+        const on = !guest && btn.dataset.diff === difficultyId;
+        btn.classList.toggle('is-on', on);
+        btn.disabled = guest;
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    };
+
+    const diffPicker = document.getElementById('diff-picker');
+    if (diffPicker) {
+      diffPicker.addEventListener('click', (e) => {
+        const btn = e.target.closest('.diff-btn');
+        if (!btn || !diffPicker.contains(btn) || btn.disabled) return;
+        const id = btn.dataset.diff;
+        if (!Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, id)) return;
+        difficultyId = id;
+        NBA_STORAGE.set('difficulty', id);
+        syncDifficultyUI();
+      });
+    }
+
     const renderRoomPanel = () => {
+      syncDifficultyUI();
       const active = NET.mode !== 'solo';
       document.body.classList.toggle('net-active', active);
       document.body.classList.toggle('net-guest', NET.mode === 'guest');
@@ -9730,6 +9725,9 @@
       customTrack: chaseAudio.hasCustomTrack,
       chaseTrack: activeChaseTrackId === undefined ? null : activeChaseTrackId,
       chaseSongFace: (chaseSongBot && chaseSongBot.faceId) || null,
+      difficulty: difficultyId,
+      difficultyMult: DIFFICULTY_MULT[difficultyId] || 1,
+      botSpeed: chaser.getEffectiveSpeed(),
       chasePlaying: chaseAudio.isPlayingMusic,
       brainrot: brainrotOn,
       brainrotVoices: brainrotMixer.playingCount(),
@@ -9754,6 +9752,7 @@
       await MediaLibrary.load();
       fillBotPicker();
       updateMediaLabels();
+      syncDifficultyUI();
       refreshTryAgainButton();
       inputPlayerName.value = NBA_STORAGE.get('player-name', '');
 
