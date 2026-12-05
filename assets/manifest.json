@@ -11,6 +11,11 @@
       "file": "nextbot_angry_bird.webp"
     },
     {
+      "id": "nextbot_batman.webp",
+      "name": "Nextbot Batman",
+      "file": "nextbot_batman.webp"
+    },
+    {
       "id": "nextbot_biggie_cheese.webp",
       "name": "Nextbot Biggie Cheese",
       "file": "nextbot_biggie_cheese.webp"
@@ -29,6 +34,11 @@
       "id": "nextbot_conor_mcgregor.webp",
       "name": "Nextbot Conor Mcgregor",
       "file": "nextbot_conor_mcgregor.webp"
+    },
+    {
+      "id": "nextbot_crazy_dave.webp",
+      "name": "Nextbot Crazy Dave",
+      "file": "nextbot_crazy_dave.webp"
     },
     {
       "id": "nextbot_darth_vader.webp",
@@ -64,6 +74,11 @@
       "id": "nextbot_grillz.png",
       "name": "Nextbot Grillz",
       "file": "nextbot_grillz.png"
+    },
+    {
+      "id": "nextbot_grizzly_bear.webp",
+      "name": "Nextbot Grizzly Bear",
+      "file": "nextbot_grizzly_bear.webp"
     },
     {
       "id": "nextbot_guinea_pig_face.webp",
@@ -116,9 +131,19 @@
       "file": "nextbot_mini_billy_butcher.webp"
     },
     {
+      "id": "nextbot_minion_purple.webp",
+      "name": "Nextbot Minion Purple",
+      "file": "nextbot_minion_purple.webp"
+    },
+    {
       "id": "nextbot_minion_yellow.webp",
       "name": "Nextbot Minion Yellow",
       "file": "nextbot_minion_yellow.webp"
+    },
+    {
+      "id": "nextbot_murloc.webp",
+      "name": "Nextbot Murloc",
+      "file": "nextbot_murloc.webp"
     },
     {
       "id": "nextbot_patrick_bateman.webp",
@@ -211,6 +236,11 @@
       "file": "nextbot_stone_cold.webp"
     },
     {
+      "id": "nextbot_superman.webp",
+      "name": "Nextbot Superman",
+      "file": "nextbot_superman.webp"
+    },
+    {
       "id": "nextbot_talking_ben.webp",
       "name": "Nextbot Talking Ben",
       "file": "nextbot_talking_ben.webp"
@@ -273,6 +303,11 @@
       "file": "nextbot_angry_bird.mp3"
     },
     {
+      "id": "nextbot_batman.mp3",
+      "name": "Nextbot Batman",
+      "file": "nextbot_batman.mp3"
+    },
+    {
       "id": "nextbot_biggie_cheese.mp3",
       "name": "Nextbot Biggie Cheese",
       "file": "nextbot_biggie_cheese.mp3"
@@ -291,6 +326,11 @@
       "id": "nextbot_conor_mcgregor.mp3",
       "name": "Nextbot Conor Mcgregor",
       "file": "nextbot_conor_mcgregor.mp3"
+    },
+    {
+      "id": "nextbot_crazy_dave.mp3",
+      "name": "Nextbot Crazy Dave",
+      "file": "nextbot_crazy_dave.mp3"
     },
     {
       "id": "nextbot_darth_vader.mp3",
@@ -326,6 +366,11 @@
       "id": "nextbot_grillz.mp3",
       "name": "Nextbot Grillz",
       "file": "nextbot_grillz.mp3"
+    },
+    {
+      "id": "nextbot_grizzly_bear.mp3",
+      "name": "Nextbot Grizzly Bear",
+      "file": "nextbot_grizzly_bear.mp3"
     },
     {
       "id": "nextbot_guinea_pig_face.mp3",
@@ -373,9 +418,19 @@
       "file": "nextbot_mini_billy_butcher.mp3"
     },
     {
+      "id": "nextbot_minion_purple.mp3",
+      "name": "Nextbot Minion Purple",
+      "file": "nextbot_minion_purple.mp3"
+    },
+    {
       "id": "nextbot_minion_yellow.mp3",
       "name": "Nextbot Minion Yellow",
       "file": "nextbot_minion_yellow.mp3"
+    },
+    {
+      "id": "nextbot_murloc.mp3",
+      "name": "Nextbot Murloc",
+      "file": "nextbot_murloc.mp3"
     },
     {
       "id": "nextbot_patrick_bateman.mp3",
@@ -466,6 +521,11 @@
       "id": "nextbot_stone_cold.mp3",
       "name": "Nextbot Stone Cold",
       "file": "nextbot_stone_cold.mp3"
+    },
+    {
+      "id": "nextbot_superman.mp3",
+      "name": "Nextbot Superman",
+      "file": "nextbot_superman.mp3"
     },
     {
       "id": "nextbot_talking_ben.mp3",
