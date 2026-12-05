@@ -1585,7 +1585,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      max-width: 260px;
+      max-width: 340px;
     }
 
     .btn-menu-primary {
@@ -1636,6 +1636,34 @@
       border-color: rgba(185, 28, 28, 0.55);
       color: #e4dcd0;
       padding-left: 26px;
+    }
+
+    .btn-brainrot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      letter-spacing: 0.1em;
+      font-size: 12px;
+      line-height: 1.3;
+      white-space: normal;
+    }
+
+    .btn-brainrot .brainrot-state {
+      flex: none;
+      letter-spacing: 0.16em;
+      color: #7d756b;
+    }
+
+    .btn-brainrot.is-on {
+      border-color: rgba(185, 28, 28, 0.78);
+      border-left-color: #dc2626;
+      background: rgba(74, 12, 15, 0.78);
+      color: #f0e8dc;
+    }
+
+    .btn-brainrot.is-on .brainrot-state {
+      color: #fca5a5;
     }
 
     #quit-screen {
@@ -1707,6 +1735,10 @@
         <button class="btn-menu-primary" id="btn-solo" type="button">Solo</button>
         <button class="btn-menu-primary" id="btn-host-room" type="button">Host Room</button>
         <button class="btn-menu-secondary" id="btn-join-room" type="button">Join Room</button>
+        <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
+          <span>Supreme Brainrot Mode</span>
+          <span class="brainrot-state" id="brainrot-state">Off</span>
+        </button>
         <button class="btn-menu-secondary" id="btn-quit-game" type="button">Quit</button>
       </div>
       <div class="menu-actions menu-net-panel" id="menu-net-panel" hidden>
@@ -1952,6 +1984,11 @@
       <label class="toggle-row">
         <span>Proximity Audio</span>
         <input type="checkbox" id="toggle-bot-audio" checked />
+      </label>
+
+      <label class="toggle-row">
+        <span>Supreme Brainrot Mode</span>
+        <input type="checkbox" id="toggle-brainrot" />
       </label>
 
       <div class="drawer-media-line" id="drawer-media-line"></div>
@@ -6809,6 +6846,31 @@
       if (drawerMediaLineEl) drawerMediaLineEl.textContent = text;
     };
 
+    // One decoded buffer per manifest id, shared by the single bus and every brainrot voice.
+    const chaseBufferLoads = new Map();
+    const loadChaseBuffer = (trackId) => {
+      if (!trackId) return Promise.resolve(null);
+      const cached = libraryAudioCache.get(trackId);
+      if (cached) return Promise.resolve(cached);
+      const pending = chaseBufferLoads.get(trackId);
+      if (pending) return pending;
+      const entry = MediaLibrary.find('audio', trackId);
+      if (!entry) return Promise.resolve(null);
+      const task = (async () => {
+        try {
+          const res = await fetch(entry.url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const buffer = await chaseAudio.decodeBlob(await res.blob());
+          libraryAudioCache.set(trackId, buffer);
+          return buffer;
+        } finally {
+          chaseBufferLoads.delete(trackId);
+        }
+      })();
+      chaseBufferLoads.set(trackId, task);
+      return task;
+    };
+
     // Load a manifest audio id onto the single chase bus. Same id does not restart the loop.
     const ensureChaseTrack = (trackId) => {
       const wanted = trackId || null;
@@ -6819,30 +6881,234 @@
       chaseAudio.clearCustomTrack();
       mediaStatus.audioFailed = false;
       updateMediaLabels();
-      const entry = wanted ? MediaLibrary.find('audio', wanted) : null;
-      if (!entry) return;
-      (async () => {
-        try {
-          let buffer = libraryAudioCache.get(entry.id);
-          if (!buffer) {
-            const res = await fetch(entry.url);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            buffer = await chaseAudio.decodeBlob(await res.blob());
-            libraryAudioCache.set(entry.id, buffer);
-          }
-          if (token !== chaseTrackToken) return;
-          chaseAudio.setCustomBuffer(buffer);
-          mediaStatus.audioFailed = false;
-          updateMediaLabels();
-        } catch (err) {
-          console.warn('[nba] chase audio failed, using procedural brass', err);
-          if (token !== chaseTrackToken) return;
+      if (!wanted) return;
+      loadChaseBuffer(wanted).then((buffer) => {
+        if (token !== chaseTrackToken) return;
+        if (!buffer) {
           mediaStatus.audioFailed = true;
           chaseAudio.clearCustomTrack();
           updateMediaLabels();
+          return;
         }
-      })();
+        chaseAudio.setCustomBuffer(buffer);
+        mediaStatus.audioFailed = false;
+        updateMediaLabels();
+      }).catch((err) => {
+        console.warn('[nba] chase audio failed, using procedural brass', err);
+        if (token !== chaseTrackToken) return;
+        mediaStatus.audioFailed = true;
+        chaseAudio.clearCustomTrack();
+        updateMediaLabels();
+      });
     };
+
+    // Every out-of-grace nextbot gets its own looping source. Local only: nothing is sent on the relay.
+    class BrainrotMixer {
+      constructor() {
+        this.voices = new Map();
+        this.master = null;
+        this.limiter = null;
+        this._seq = 0;
+        this._forward = new THREE.Vector3();
+        this.enabled = false;
+      }
+
+      setEnabled(on) {
+        this.enabled = Boolean(on);
+        if (!this.enabled) this.stopAll();
+      }
+
+      _ensureGraph() {
+        const ctx = chaseAudio.ctx;
+        if (!ctx || this.master) return Boolean(ctx && this.master);
+        this.master = ctx.createGain();
+        this.master.gain.value = 0.72;
+        this.limiter = ctx.createDynamicsCompressor();
+        this.limiter.threshold.value = -14;
+        this.limiter.knee.value = 16;
+        this.limiter.ratio.value = 6;
+        this.limiter.attack.value = 0.004;
+        this.limiter.release.value = 0.22;
+        this.master.connect(this.limiter);
+        this.limiter.connect(ctx.destination);
+        return true;
+      }
+
+      _placeListener(cam) {
+        const ctx = chaseAudio.ctx;
+        if (!ctx) return;
+        cam.updateMatrixWorld(true);
+        const forward = cam.getWorldDirection(this._forward);
+        const p = cam.position;
+        const listener = ctx.listener;
+        try {
+          if (listener.positionX) {
+            listener.positionX.value = p.x;
+            listener.positionY.value = p.y;
+            listener.positionZ.value = p.z;
+            listener.forwardX.value = forward.x;
+            listener.forwardY.value = forward.y;
+            listener.forwardZ.value = forward.z;
+            listener.upX.value = 0;
+            listener.upY.value = 1;
+            listener.upZ.value = 0;
+          } else {
+            listener.setPosition(p.x, p.y, p.z);
+            listener.setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
+          }
+        } catch (_) {}
+      }
+
+      _stopVoice(bot) {
+        const voice = this.voices.get(bot);
+        if (!voice) return;
+        voice.token += 1;
+        if (voice.source) {
+          try { voice.source.stop(); } catch (_) {}
+          try { voice.source.disconnect(); } catch (_) {}
+        }
+        for (const node of [voice.filter, voice.gain, voice.panner]) {
+          if (!node) continue;
+          try { node.disconnect(); } catch (_) {}
+        }
+        this.voices.delete(bot);
+      }
+
+      stopAll() {
+        for (const bot of [...this.voices.keys()]) this._stopVoice(bot);
+      }
+
+      _startVoice(voice, buffer) {
+        const ctx = chaseAudio.ctx;
+        if (!ctx || !buffer || !this.master) return;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 18000;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        const panner = ctx.createPanner();
+        panner.panningModel = 'equalpower';
+        panner.distanceModel = 'linear';
+        panner.refDistance = 1;
+        panner.maxDistance = 10000;
+        panner.rolloffFactor = 0;
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(panner);
+        panner.connect(this.master);
+        const span = buffer.duration;
+        const offset = span > 0.05 ? Math.random() * span : 0;
+        try { src.start(0, offset); } catch (_) { return; }
+        voice.source = src;
+        voice.filter = filter;
+        voice.gain = gain;
+        voice.panner = panner;
+      }
+
+      _aim(voice, bot, viewPos) {
+        const ctx = chaseAudio.ctx;
+        if (!ctx || !voice.gain || !voice.panner || !voice.filter) return;
+        const dist = bot.position.distanceTo(viewPos);
+        const normDist = THREE.MathUtils.clamp((dist - 2.2) / 62.0, 0, 1);
+        const proximity = Math.pow(1 - normDist, 2.2);
+        const targetGain = 0.035 + proximity * 0.965;
+        const targetCutoff = 950 + Math.pow(1 - normDist, 1.5) * 19050;
+        const now = ctx.currentTime;
+        voice.gain.gain.setTargetAtTime(targetGain, now, 0.07);
+        voice.filter.frequency.setTargetAtTime(targetCutoff, now, 0.08);
+        const p = bot.position;
+        const panner = voice.panner;
+        try {
+          if (panner.positionX) {
+            panner.positionX.value = p.x;
+            panner.positionY.value = p.y;
+            panner.positionZ.value = p.z;
+          } else {
+            panner.setPosition(p.x, p.y, p.z);
+          }
+        } catch (_) {}
+      }
+
+      _syncVoice(bot, viewPos) {
+        const trackId = MediaLibrary.chaseTrackForFace(bot.faceId) || null;
+        let voice = this.voices.get(bot);
+        if (voice && voice.trackId === trackId) {
+          this._aim(voice, bot, viewPos);
+          return;
+        }
+        if (voice) this._stopVoice(bot);
+        voice = { trackId, token: ++this._seq, source: null, gain: null, panner: null, filter: null };
+        this.voices.set(bot, voice);
+        if (!trackId) return;
+        const token = voice.token;
+        loadChaseBuffer(trackId).then((buffer) => {
+          if (!this.enabled || this.voices.get(bot) !== voice || voice.token !== token || !buffer) return;
+          this._ensureGraph();
+          this._startVoice(voice, buffer);
+          this._aim(voice, bot, viewPos);
+        }).catch((err) => {
+          console.warn('[nba] brainrot track failed', err);
+        });
+      }
+
+      update(viewPos, cam, active) {
+        if (!this.enabled || !active || !BOT_CONFIG.audioEnabled) {
+          this.stopAll();
+          return;
+        }
+        chaseAudio.unlock();
+        if (!this._ensureGraph()) return;
+        this._placeListener(cam);
+        const keep = new Set();
+        const bots = [chaser, ...secondaryChasers];
+        for (const bot of bots) {
+          if (!bot || bot._dead || bot.graceTimer > 0 || bot.faceId === undefined) continue;
+          keep.add(bot);
+          this._syncVoice(bot, viewPos);
+        }
+        for (const bot of [...this.voices.keys()]) {
+          if (!keep.has(bot)) this._stopVoice(bot);
+        }
+      }
+
+      playingCount() {
+        let n = 0;
+        for (const voice of this.voices.values()) if (voice.source) n += 1;
+        return n;
+      }
+    }
+
+    const brainrotMixer = new BrainrotMixer();
+    let brainrotOn = NBA_STORAGE.get('brainrot', '0') === '1';
+
+    const syncBrainrotControls = () => {
+      const btn = document.getElementById('btn-brainrot');
+      const state = document.getElementById('brainrot-state');
+      const box = document.getElementById('toggle-brainrot');
+      if (btn) {
+        btn.classList.toggle('is-on', brainrotOn);
+        btn.setAttribute('aria-pressed', brainrotOn ? 'true' : 'false');
+      }
+      if (state) state.textContent = brainrotOn ? 'On' : 'Off';
+      if (box) box.checked = brainrotOn;
+    };
+
+    const applyBrainrotMode = (on) => {
+      brainrotOn = Boolean(on);
+      brainrotMixer.setEnabled(brainrotOn);
+      NBA_STORAGE.set('brainrot', brainrotOn ? '1' : '0');
+      syncBrainrotControls();
+      if (brainrotOn) {
+        if (chaseAudio.isPlayingMusic) chaseAudio.stopChaseMusic();
+      } else {
+        brainrotMixer.stopAll();
+      }
+    };
+    brainrotMixer.setEnabled(brainrotOn);
+    syncBrainrotControls();
 
     const loadLibraryImage = (url) => new Promise((resolve, reject) => {
       const img = new Image();
@@ -7081,7 +7347,15 @@
 
     toggleBotAudio.addEventListener('change', () => {
       BOT_CONFIG.audioEnabled = toggleBotAudio.checked;
+      if (!BOT_CONFIG.audioEnabled) brainrotMixer.stopAll();
     });
+
+    const toggleBrainrot = document.getElementById('toggle-brainrot');
+    if (toggleBrainrot) {
+      toggleBrainrot.addEventListener('change', () => {
+        applyBrainrotMode(toggleBrainrot.checked);
+      });
+    }
 
     const toggleBotActive = () => {
       if (NET.mode !== 'solo') {
@@ -7501,6 +7775,7 @@
 
     const openMainMenu = () => {
       inMainMenu = true;
+      brainrotMixer.stopAll();
       document.body.classList.add('in-main-menu');
       quitScreen.classList.remove('visible');
       mainMenuOverlay.classList.remove('hidden');
@@ -7543,6 +7818,14 @@
     const btnNetGo = document.getElementById('btn-net-go');
     const btnNetBack = document.getElementById('btn-net-back');
     const btnSolo = document.getElementById('btn-solo');
+    const btnBrainrot = document.getElementById('btn-brainrot');
+    if (btnBrainrot) {
+      btnBrainrot.addEventListener('click', (e) => {
+        e.stopPropagation();
+        chaseAudio.unlock();
+        applyBrainrotMode(!brainrotOn);
+      });
+    }
     const btnHostRoom = document.getElementById('btn-host-room');
     const btnJoinRoom = document.getElementById('btn-join-room');
     let menuNetMode = 'host';
@@ -7787,7 +8070,8 @@
         chaser.respawnFarFrom(NET.mode === 'host' ? getAliveCentroid() : controller.position, 0.25);
       }
       chaseAudio.playCountdownTick(true);
-      chaseAudio.startChaseMusic();
+      if (brainrotOn) chaseAudio.stopChaseMusic();
+      else chaseAudio.startChaseMusic();
       showBanner('IT IS HERE — RUN', 2200, true);
       if (NET.mode === 'host') {
         broadcast({ t: 'ev', k: 'active' });
@@ -7831,6 +8115,7 @@
       document.body.classList.add('game-over-active');
 
       chaseAudio.stopChaseMusic();
+      brainrotMixer.stopAll();
       if (!multiplayer) chaseAudio.playCatchSting();
 
       if (gameOverHeadingEl) gameOverHeadingEl.textContent = multiplayer ? 'Everyone Was Caught' : 'You Were Caught';
@@ -7855,6 +8140,7 @@
       startOverlay.classList.add('visible');
       vignetteEl.style.opacity = '0';
       chaseAudio.stopChaseMusic();
+      brainrotMixer.stopAll();
       exitSpectator();
 
       // Reset player state to spawn (multiplayer: small ring offset per player slot)
@@ -9396,9 +9682,17 @@
             vignetteEl.style.opacity = nextVignette;
           }
 
-          // Nearest active nextbot's paired song. Volume curve is the same; distance is that bot's.
+          // Off: one bus, nearest out-of-grace bot. On: every active bot, positional, local only.
           const songDist = selectChaseSong(viewPos, primaryDist);
-          chaseAudio.update(dt, songDist, botSpawned && BOT_CONFIG.active);
+          const chaseActive = botSpawned && BOT_CONFIG.active;
+          if (brainrotOn) {
+            if (chaseAudio.isPlayingMusic) chaseAudio.stopChaseMusic();
+            chaseAudio.update(dt, songDist, false);
+            brainrotMixer.update(viewPos, camera, chaseActive);
+          } else {
+            if (brainrotMixer.voices.size) brainrotMixer.stopAll();
+            chaseAudio.update(dt, songDist, chaseActive);
+          }
 
           // Update HUD at ~10 Hz to avoid per-frame DOM thrashing
           hudUpdateTimer -= dt;
@@ -9445,6 +9739,9 @@
       customTrack: chaseAudio.hasCustomTrack,
       chaseTrack: activeChaseTrackId === undefined ? null : activeChaseTrackId,
       chaseSongFace: (chaseSongBot && chaseSongBot.faceId) || null,
+      chasePlaying: chaseAudio.isPlayingMusic,
+      brainrot: brainrotOn,
+      brainrotVoices: brainrotMixer.playingCount(),
       chaseBufferSec: chaseAudio.customBuffer ? Math.round(chaseAudio.customBuffer.duration * 100) / 100 : 0,
       pairings: Object.fromEntries(MediaLibrary.bots.map((b) => [b.id, MediaLibrary.chaseTrackForFace(b.id)])),
       botTextureCustom: Boolean(chaserRig.customTexture),
