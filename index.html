@@ -3731,6 +3731,7 @@
         this._themeMats = [];
         this._movers = [];
         this._queued = [];
+        this._openings = [];
         this.wallLanterns = [];
         this.physics.clear();
       }
@@ -3746,15 +3747,15 @@
       _perimeter(wallMat, trimMat) {
         const wallH = 18.0;
         const pilasterH = 19.2;
-        this._addBox(0, 0, -50.5, 102, wallH, 1.0, wallMat, true, false);
-        this._addBox(0, 0, 50.5, 102, wallH, 1.0, wallMat, true, false);
-        this._addBox(-50.5, 0, 0, 1.0, wallH, 102, wallMat, true, false);
-        this._addBox(50.5, 0, 0, 1.0, wallH, 102, wallMat, true, false);
+        this._queueBox(0, 0, -50.5, 102, wallH, 1.0, wallMat, 'perimeter');
+        this._queueBox(0, 0, 50.5, 102, wallH, 1.0, wallMat, 'perimeter');
+        this._queueBox(-50.5, 0, 0, 1.0, wallH, 102, wallMat, 'perimeter');
+        this._queueBox(50.5, 0, 0, 1.0, wallH, 102, wallMat, 'perimeter');
         for (let i = -45; i <= 45; i += 10) {
-          this._addBox(i, 0, -49.7, 1.4, pilasterH, 1.4, trimMat, true, false);
-          this._addBox(i, 0, 49.7, 1.4, pilasterH, 1.4, trimMat, true, false);
-          this._addBox(-49.7, 0, i, 1.4, pilasterH, 1.4, trimMat, true, false);
-          this._addBox(49.7, 0, i, 1.4, pilasterH, 1.4, trimMat, true, false);
+          this._queueBox(i, 0, -49.3, 1.4, pilasterH, 1.4, trimMat, 'perimeter');
+          this._queueBox(i, 0, 49.3, 1.4, pilasterH, 1.4, trimMat, 'perimeter');
+          this._queueBox(-49.3, 0, i, 1.4, pilasterH, 1.4, trimMat, 'perimeter');
+          this._queueBox(49.3, 0, i, 1.4, pilasterH, 1.4, trimMat, 'perimeter');
         }
         for (const offset of [-30, 0, 30]) {
           this._addWallLantern(offset, 5.4, -50.0, 0, 1);
@@ -3765,12 +3766,19 @@
       }
 
       _floor(mat) {
-        const floor = new THREE.Mesh(new THREE.BoxGeometry(100, 1.0, 100), mat);
-        floor.position.set(0, -0.5, 0);
+        const pos = [];
+        const nrm = [];
+        const uv = [];
+        this._pushBox(pos, nrm, uv, 0, -0.5, 0, 100, 1, 100);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        const floor = new THREE.Mesh(geo, mat);
         floor.receiveShadow = true;
         this.scene.add(floor);
         this._spawned.push(floor);
-        this._dynGeos.push(floor.geometry);
+        this._dynGeos.push(geo);
         this.physics.addBox(0, -0.5, 0, 100, 1.0, 100, floor);
       }
 
@@ -3813,10 +3821,10 @@
         this._dynGeos.push(geo);
       }
 
-      _queueBox(cx, baseY, cz, w, h, d, mat) {
-        if (!(w > 0.18 && h > 0.05 && d > 0.18)) return;
+      _queueBox(cx, baseY, cz, w, h, d, mat, kind, extra) {
+        if (!(w > 0.12 && h > 0.05 && d > 0.12)) return;
         if (!this._queued) this._queued = [];
-        this._queued.push({ cx, baseY, cz, w, h, d, mat });
+        this._queued.push({ cx, baseY, cz, w, h, d, mat, kind: kind || 'solid', ...(extra || {}) });
       }
 
       _pushBox(pos, nrm, uv, cx, cy, cz, w, h, d) {
@@ -3824,17 +3832,20 @@
         const hy = h * 0.5;
         const hz = d * 0.5;
         const faces = [
-          [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], [0, 1, 0]],
-          [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1], [0, -1, 0]],
-          [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [0, 0, 1]],
-          [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], [0, 0, -1]],
-          [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1], [1, 0, 0]],
-          [[-1, -1, 1], [-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, 0, 0]],
+          [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], [0, 1, 0], w, d],
+          [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1], [0, -1, 0], w, d],
+          [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [0, 0, 1], w, h],
+          [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], [0, 0, -1], w, h],
+          [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1], [1, 0, 0], d, h],
+          [[-1, -1, 1], [-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, 0, 0], d, h],
         ];
+        const tile = 2;
         for (const f of faces) {
           const n = f[4];
           const quad = [f[0], f[1], f[2], f[0], f[2], f[3]];
-          const uvs = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
+          const su = f[5] / tile;
+          const sv = f[6] / tile;
+          const uvs = [0, 0, su, 0, su, sv, 0, 0, su, sv, 0, sv];
           for (let i = 0; i < 6; i++) {
             const v = quad[i];
             pos.push(cx + v[0] * hx, cy + v[1] * hy, cz + v[2] * hz);
@@ -3844,10 +3855,44 @@
         }
       }
 
+      _mergeSolids() {
+        const boxes = this.physics.boxes;
+        const can = (k) => k === 'wall' || k === 'parapet' || k === 'perimeter';
+        let moved = true;
+        while (moved) {
+          moved = false;
+          for (let i = 0; i < boxes.length && !moved; i++) {
+            for (let j = i + 1; j < boxes.length; j++) {
+              const a = boxes[i];
+              const b = boxes[j];
+              if (!can(a.kind) || a.kind !== b.kind) continue;
+              if (Math.abs(a.minY - b.minY) > 0.001 || Math.abs(a.maxY - b.maxY) > 0.001) continue;
+              const sameX = Math.abs(a.minX - b.minX) < 0.001 && Math.abs(a.maxX - b.maxX) < 0.001;
+              const sameZ = Math.abs(a.minZ - b.minZ) < 0.001 && Math.abs(a.maxZ - b.maxZ) < 0.001;
+              const abutX = Math.abs(a.maxX - b.minX) < 0.001 || Math.abs(b.maxX - a.minX) < 0.001;
+              const abutZ = Math.abs(a.maxZ - b.minZ) < 0.001 || Math.abs(b.maxZ - a.minZ) < 0.001;
+              if (!((abutX && sameZ) || (abutZ && sameX))) continue;
+              a.minX = Math.min(a.minX, b.minX);
+              a.maxX = Math.max(a.maxX, b.maxX);
+              a.minZ = Math.min(a.minZ, b.minZ);
+              a.maxZ = Math.max(a.maxZ, b.maxZ);
+              boxes.splice(j, 1);
+              moved = true;
+              break;
+            }
+          }
+        }
+      }
+
       _flushQueued() {
         const groups = new Map();
         for (const b of this._queued || []) {
-          this.physics.addBox(b.cx, b.baseY + b.h * 0.5, b.cz, b.w, b.h, b.d, null);
+          const box = this.physics.addBox(b.cx, b.baseY + b.h * 0.5, b.cz, b.w, b.h, b.d, null);
+          box.kind = b.kind || 'solid';
+          if (b.stairRun != null) {
+            box.stairRun = b.stairRun;
+            box.stairIndex = b.stairIndex;
+          }
           let list = groups.get(b.mat);
           if (!list) {
             list = [];
@@ -3872,9 +3917,10 @@
           this._dynGeos.push(geo);
         }
         this._queued = [];
+        this._mergeSolids();
       }
 
-      _gapWall(x0, z0, x1, z1, baseY, h, mat, holes) {
+      _gapWall(x0, z0, x1, z1, baseY, h, mat, holes, kind) {
         const xa = Math.min(x0, x1);
         const xb = Math.max(x0, x1);
         const za = Math.min(z0, z1);
@@ -3887,35 +3933,71 @@
         const emit = (xA, zA, xB, zB) => {
           const w = xB - xA;
           const d = zB - zA;
-          if (w > 0.25 && d > 0.25) this._queueBox((xA + xB) * 0.5, baseY, (zA + zB) * 0.5, w, h, d, mat);
+          if (w > 0.2 && d > 0.2) this._queueBox((xA + xB) * 0.5, baseY, (zA + zB) * 0.5, w, h, d, mat, kind || 'wall');
         };
         if (alongX) {
           let x = xa;
           for (const [a, b] of cuts) {
             const c0 = Math.max(x, a);
             const c1 = Math.min(xb, b);
-            if (c0 > x + 0.25) emit(x, za, c0, zb);
+            if (c0 > x + 0.2) emit(x, za, c0, zb);
             if (c1 > x) x = c1;
           }
-          if (xb > x + 0.25) emit(x, za, xb, zb);
+          if (xb > x + 0.2) emit(x, za, xb, zb);
         } else {
           let z = za;
           for (const [a, b] of cuts) {
             const c0 = Math.max(z, a);
             const c1 = Math.min(zb, b);
-            if (c0 > z + 0.25) emit(xa, z, xb, c0);
+            if (c0 > z + 0.2) emit(xa, z, xb, c0);
             if (c1 > z) z = c1;
           }
-          if (zb > z + 0.25) emit(xa, z, xb, zb);
+          if (zb > z + 0.2) emit(xa, z, xb, zb);
         }
       }
 
-      _lip(x0, z0, x1, z1, baseY, h, mat, holes) {
-        this._gapWall(x0, z0, x1, z1, baseY, h, mat, holes);
+      _blockedBox(cx, baseY, cz, w, h, d) {
+        const b = {
+          minX: cx - w * 0.5, maxX: cx + w * 0.5,
+          minY: baseY, maxY: baseY + h,
+          minZ: cz - d * 0.5, maxZ: cz + d * 0.5,
+        };
+        const hit = (o) => {
+          const x = Math.min(b.maxX, o.maxX) - Math.max(b.minX, o.minX);
+          const y = Math.min(b.maxY, o.maxY) - Math.max(b.minY, o.minY);
+          const z = Math.min(b.maxZ, o.maxZ) - Math.max(b.minZ, o.minZ);
+          return x > 0.05 && y > 0.05 && z > 0.05;
+        };
+        for (const q of this._queued || []) {
+          const o = {
+            minX: q.cx - q.w * 0.5, maxX: q.cx + q.w * 0.5,
+            minY: q.baseY, maxY: q.baseY + q.h,
+            minZ: q.cz - q.d * 0.5, maxZ: q.cz + q.d * 0.5,
+          };
+          if (hit(o)) return true;
+        }
+        for (const o of this.physics.boxes) {
+          if (hit(o)) return true;
+        }
+        for (const r of this.physics.ramps) {
+          const o = { minX: r.minX, maxX: r.maxX, minY: Math.min(r.baseY, r.topY), maxY: Math.max(r.baseY, r.topY), minZ: r.minZ, maxZ: r.maxZ };
+          if (hit(o)) return true;
+        }
+        return false;
       }
 
-      _buildStronghold(rng, theme, wallMat, roofMat) {
+      _buildStronghold(rng, theme, wallMat, roofMat, trimMat) {
+        this._openings = [];
+        const T = 0.5;
+        const SLAB = 0.4;
+        const RISE = 0.4;
+        const TREAD = 0.8;
+        const STAIR_W = 5.2;
+        const RAMP_W = 4;
+        const LAND = 2;
         const flip = rng() < 0.5;
+        const lift = rng() < 0.5 ? 0.4 : 0;
+        const boost = theme === 'hospital' ? 1.6 : theme === 'city' ? 0.8 : theme === 'maze' ? 0.4 : 0;
         const xf = (x) => (flip ? -x : x);
         const spanX = (a, b) => {
           const u = xf(a);
@@ -3924,350 +4006,399 @@
         };
         const rampFlip = (side) => {
           if (!flip) return side;
-          if (side === 'e') return 'w';
-          if (side === 'w') return 'e';
-          return side;
+          return side === 'e' ? 'w' : side === 'w' ? 'e' : side;
         };
-        const opp = { n: 's', s: 'n', e: 'w', w: 'e' };
-        const boost = theme === 'hospital' ? 1.45 : theme === 'city' ? 0.55 : theme === 'maze' ? 0.35 : 0;
+        const stairSideOf = { s: 'n', n: 's', e: 'w', w: 'e' };
         const specs = [
-          { x0: -36, x1: -20, z0: -45, z1: -33.2, roof: 4.6, ramp: 's' },
-          { x0: -17, x1: -3, z0: -45, z1: -33.2, roof: 3.6, ramp: 's' },
-          { x0: 3, x1: 17, z0: -45, z1: -33.2, roof: 3.6, ramp: 's' },
-          { x0: 20, x1: 36, z0: -45, z1: -33.2, roof: 4.6, ramp: 's' },
-          { x0: -36, x1: -20, z0: -27.6, z1: -14.2, roof: 3.4, ramp: 's' },
-          { x0: -17, x1: -3, z0: -27.6, z1: -14.2, roof: 2.8, ramp: 's' },
-          { x0: 3, x1: 17, z0: -27.6, z1: -14.2, roof: 2.8, ramp: 's' },
-          { x0: 20, x1: 36, z0: -27.6, z1: -14.2, roof: 3.4, ramp: 's' },
+          { x0: -36, x1: -20, z0: -45, z1: -33, roof: 4.4, ramp: 's' },
+          { x0: -17, x1: -3, z0: -45, z1: -33, roof: 3.6, ramp: 's' },
+          { x0: 3, x1: 17, z0: -45, z1: -33, roof: 3.6, ramp: 's' },
+          { x0: 20, x1: 36, z0: -45, z1: -33, roof: 4.4, ramp: 's' },
+          { x0: -36, x1: -20, z0: -28, z1: -14, roof: 3.2, ramp: 's' },
+          { x0: -17, x1: -3, z0: -28, z1: -14, roof: 2.8, ramp: 's' },
+          { x0: 3, x1: 17, z0: -28, z1: -14, roof: 2.8, ramp: 's' },
+          { x0: 20, x1: 36, z0: -28, z1: -14, roof: 3.2, ramp: 's' },
           { x0: -36, x1: -20, z0: 29, z1: 44, roof: 3.2, ramp: 'n' },
-          { x0: -17, x1: -3, z0: 29, z1: 44, roof: 2.6, ramp: 'n' },
-          { x0: 3, x1: 17, z0: 29, z1: 44, roof: 2.6, ramp: 'n' },
+          { x0: -17, x1: -3, z0: 29, z1: 44, roof: 2.8, ramp: 'n' },
+          { x0: 3, x1: 17, z0: 29, z1: 44, roof: 2.8, ramp: 'n' },
           { x0: 20, x1: 36, z0: 29, z1: 44, roof: 4.0, ramp: 'n' },
-          { x0: 24, x1: 44, z0: -4, z1: 18, roof: 5.4, ramp: 'w', wing: true },
-          { x0: -44, x1: -24, z0: -4, z1: 18, roof: 6.2, ramp: 'e', wing: true, tower: true },
+          { x0: 24, x1: 44, z0: -4, z1: 18, roof: 5.6, ramp: 'w', wing: true },
+          { x0: -44, x1: -24, z0: -4, z1: 18, roof: 6.4, ramp: 'e', wing: true, tower: true },
         ];
         const rooms = specs.map((s) => {
           const [x0, x1] = spanX(s.x0, s.x1);
           const ramp = rampFlip(s.ramp);
-          const longSpan = ramp === 'e' || ramp === 'w' ? (s.z1 - s.z0) : (x1 - x0);
-          const maxH = Math.max(2.6, (longSpan - 1.7) * 0.4);
-          const jitter = (rng() - 0.5) * 0.28;
-          const roof = Math.max(2.6, Math.min(maxH, s.roof + boost + jitter));
-          const sideDoors = ramp === 's' || ramp === 'n' ? ['e', 'w'] : ['n', 's'];
-          return { x0, x1, z0: s.z0, z1: s.z1, roof, ramp, wing: Boolean(s.wing), tower: false, doors: sideDoors };
+          const span = ramp === 'e' || ramp === 'w' ? (s.z1 - s.z0) : (x1 - x0);
+          let roof = s.roof + boost + lift;
+          roof = Math.round(roof / RISE) * RISE;
+          const maxR = Math.round(((span - 2) * RISE) / RISE) * RISE;
+          roof = Math.max(2.8, Math.min(maxR, roof));
+          return { x0, x1, z0: s.z0, z1: s.z1, roof, ramp, wing: Boolean(s.wing), tower: false };
         });
         const wings = rooms.filter((r) => r.wing).sort((a, b) => a.x0 - b.x0);
         const towerRoom = flip ? wings[wings.length - 1] : wings[0];
         if (towerRoom) towerRoom.tower = true;
-
         const loft = new Set();
-        const loftPool = [];
-        rooms.forEach((r, i) => { if (r.roof >= 4.4) loftPool.push(i); });
-        const loftCount = theme === 'cemetery' ? 1 : (theme === 'hospital' || theme === 'city' || theme === 'maze' ? 2 : 0);
-        for (let n = 0; n < loftCount && loftPool.length; n++) {
-          loft.add(loftPool.splice((rng() * loftPool.length) | 0, 1)[0]);
-        }
-        if (theme === 'hospital' || theme === 'city' || theme === 'maze') {
-          rooms.forEach((r, i) => { if (r.wing) loft.add(i); });
+        if (theme === 'hospital' || theme === 'city' || theme === 'maze' || theme === 'cemetery') {
+          rooms.forEach((r, i) => {
+            if (r.wing && !r.tower) loft.add(i);
+          });
+          if (theme === 'hospital') {
+            const pool = rooms.map((r, i) => i).filter((i) => !rooms[i].wing);
+            for (let n = 0; n < 2 && pool.length; n++) loft.add(pool.splice((rng() * pool.length) | 0, 1)[0]);
+          }
         }
 
-        const wallT = 0.72;
-        const slideDoor = (center, a, b, width) => {
-          const lo = a + 1.35;
-          const hi = b - width - 1.35;
-          if (hi <= lo) return [(a + b - width) * 0.5, (a + b + width) * 0.5];
-          const g = Math.max(lo, Math.min(center - width * 0.5, hi));
-          return [g, g + width];
+        const placeProp = (list, cx, baseY, cz, w, h, d) => {
+          if (this._keepout(cx, cz)) return;
+          if (Math.abs(cx) > 40 && Math.abs(cz) > 40) return;
+          if (this._blockedBox(cx, baseY, cz, w, h, d)) return;
+          list.push({ x: cx, y: baseY, z: cz, w, h, d });
         };
-        const lattice = (v) => -46 + Math.round((v + 46) / 2.6) * 2.6;
 
         rooms.forEach((r, index) => {
-          const alongZ = r.ramp === 'e' || r.ramp === 'w';
-          const span = alongZ ? (r.z1 - r.z0) : (r.x1 - r.x0);
-          const len = Math.min(r.roof / 0.4, span - 1.7);
-          const width = 4.35;
-          let gap;
-          if (!alongZ) {
-            let high = lattice(r.x0 + len + 0.9);
-            high = Math.max(r.x0 + 2.4, Math.min(high, r.x1 - 2.2));
-            const xLo = high - len;
-            const xHi = high;
-            if (r.ramp === 's') this._addWedgeRamp(xLo, xHi, r.z1 - 0.16, r.z1 - 0.16 + width, 0, r.roof, '+x', roofMat);
-            else this._addWedgeRamp(xLo, xHi, r.z0 + 0.16 - width, r.z0 + 0.16, 0, r.roof, '+x', roofMat);
-            gap = [high - 2.2, high + 2.2];
+          const stairSide = stairSideOf[r.ramp];
+          const steps = Math.round(r.roof / RISE);
+          const run = steps * TREAD;
+          const wallH = r.roof - SLAB;
+          const inner = {
+            x0: r.x0 + (theme === 'void' ? 0 : T),
+            x1: r.x1 - (theme === 'void' ? 0 : T),
+            z0: r.z0 + (theme === 'void' ? 0 : T),
+            z1: r.z1 - (theme === 'void' ? 0 : T),
+          };
+          let stair;
+          if (stairSide === 'n' || stairSide === 's') {
+            const z0 = stairSide === 'n' ? inner.z0 : inner.z1 - STAIR_W;
+            const x1 = Math.min(inner.x1, inner.x0 + run);
+            stair = { x0: inner.x0, x1, z0, z1: z0 + STAIR_W, axis: 'x' };
           } else {
-            let high = lattice(r.z0 + len + 0.9);
-            high = Math.max(r.z0 + 2.4, Math.min(high, r.z1 - 2.2));
-            const zLo = high - len;
-            const zHi = high;
-            if (r.ramp === 'e') this._addWedgeRamp(r.x1 - 0.16, r.x1 - 0.16 + width, zLo, zHi, 0, r.roof, '+z', roofMat);
-            else this._addWedgeRamp(r.x0 + 0.16 - width, r.x0 + 0.16, zLo, zHi, 0, r.roof, '+z', roofMat);
-            gap = [high - 2.2, high + 2.2];
+            const x0 = stairSide === 'w' ? inner.x0 : inner.x1 - STAIR_W;
+            const z1 = Math.min(inner.z1, inner.z0 + run);
+            stair = { x0, x1: x0 + STAIR_W, z0: inner.z0, z1, axis: 'z' };
           }
-          r.gap = gap;
-
-          const doorW = 4.5 + rng() * 0.7;
-          const midX = (r.x0 + r.x1) * 0.5 + (rng() - 0.5) * 1.5;
-          const midZ = (r.z0 + r.z1) * 0.5 + (rng() - 0.5) * 1.5;
-          const xDoor = slideDoor(midX, r.x0, r.x1, doorW);
-          const zDoor = slideDoor(midZ, r.z0, r.z1, doorW);
-          const holes = { n: [], s: [], e: [], w: [] };
-          holes[r.ramp].push(gap);
-          for (const side of r.doors) {
-            holes[side].push((side === 'e' || side === 'w') ? zDoor : xDoor);
-          }
-          if (theme === 'desert' && !r.wing && rng() < 0.75) {
-            const outer = opp[r.ramp];
-            const extra = (outer === 'e' || outer === 'w')
-              ? slideDoor(midZ + (rng() - 0.5) * 2, r.z0, r.z1, 3.3)
-              : slideDoor(midX + (rng() - 0.5) * 2, r.x0, r.x1, 3.3);
-            holes[outer].push(extra);
-          }
+          const along = stair.axis === 'x' ? (stair.x1 - stair.x0) : (stair.z1 - stair.z0);
+          const nSteps = Math.max(1, Math.floor(along / TREAD + 0.001));
+          const used = nSteps * TREAD;
+          if (stair.axis === 'x') stair.x1 = stair.x0 + used;
+          else stair.z1 = stair.z0 + used;
 
           if (theme !== 'void') {
-            this._gapWall(r.x0, r.z1 - wallT, r.x1, r.z1, 0, r.roof, wallMat, holes.s);
-            this._gapWall(r.x0, r.z0, r.x1, r.z0 + wallT, 0, r.roof, wallMat, holes.n);
-            this._gapWall(r.x0, r.z0, r.x0 + wallT, r.z1, 0, r.roof, wallMat, holes.w);
-            this._gapWall(r.x1 - wallT, r.z0, r.x1, r.z1, 0, r.roof, wallMat, holes.e);
-            if (theme === 'maze' && !r.wing) {
-              const mx = (r.x0 + r.x1) * 0.5;
-              const gz = (r.z0 + r.z1) * 0.5;
-              this._gapWall(mx - 0.5, r.z0 + 5.6, mx + 0.5, r.z1 - 1.1, 0, Math.max(2.4, r.roof - 0.2), wallMat, [[gz - 2.3, gz + 2.3]]);
-            }
-          }
-
-          const slab = 0.3;
-          this._queueBox((r.x0 + r.x1) * 0.5, r.roof - slab, (r.z0 + r.z1) * 0.5, (r.x1 - r.x0) - 0.15, slab, (r.z1 - r.z0) - 0.15, roofMat);
-          const lipH = theme === 'void' ? 1.15 : 0.82;
-          this._lip(r.x0 + 0.15, r.z1 - 0.55, r.x1 - 0.15, r.z1 - 0.08, r.roof, lipH, wallMat, [gap].filter(() => r.ramp === 's'));
-          this._lip(r.x0 + 0.15, r.z0 + 0.08, r.x1 - 0.15, r.z0 + 0.55, r.roof, lipH, wallMat, r.ramp === 'n' ? [gap] : []);
-          this._lip(r.x0 + 0.08, r.z0 + 0.15, r.x0 + 0.55, r.z1 - 0.15, r.roof, lipH, wallMat, r.ramp === 'w' ? [gap] : []);
-          this._lip(r.x1 - 0.55, r.z0 + 0.15, r.x1 - 0.08, r.z1 - 0.15, r.roof, lipH, wallMat, r.ramp === 'e' ? [gap] : []);
-
-          // Wide stair against the wall opposite the ramp. Treads are deep enough to count as walkable steps.
-          const rise = 0.5;
-          const steps = Math.max(5, Math.round(r.roof / rise));
-          const tread = 0.92;
-          const stairW = 5.1;
-          if (!alongZ && (r.x1 - r.x0) > steps * tread + 1.5) {
-            const z = r.ramp === 's' ? r.z0 + wallT + stairW * 0.5 + 0.15 : r.z1 - wallT - stairW * 0.5 - 0.15;
-            let x = r.x0 + wallT + 0.4;
-            for (let i = 0; i < steps; i++) {
-              const sh = Math.min(r.roof, (i + 1) * rise);
-              this._queueBox(x + tread * 0.5, 0, z, tread * 0.9, sh, stairW, wallMat);
-              x += tread;
-            }
-          } else if (alongZ && (r.z1 - r.z0) > steps * tread + 1.5) {
-            const x = r.ramp === 'w' ? r.x1 - wallT - stairW * 0.5 - 0.15 : r.x0 + wallT + stairW * 0.5 + 0.15;
-            let z = r.z0 + wallT + 0.4;
-            for (let i = 0; i < steps; i++) {
-              const sh = Math.min(r.roof, (i + 1) * rise);
-              this._queueBox(x, 0, z + tread * 0.5, stairW, sh, tread * 0.9, wallMat);
-              z += tread;
-            }
-          }
-
-          if (loft.has(index) && r.roof >= 4.6) {
-            const top = Math.min(r.roof + 2.55, r.roof + ((alongZ ? (r.x1 - r.x0) : (r.z1 - r.z0)) - 2) * 0.4);
-            const riseH = top - r.roof;
-            if (riseH >= 1.4) {
-              const cw = (r.x1 - r.x0) * 0.52;
-              const cd = (r.z1 - r.z0) * 0.42;
-              const cx = r.x0 + (r.x1 - r.x0) * 0.62;
-              const cz = (r.z0 + r.z1) * 0.5;
-              const roomLen = (cx - cw * 0.5) - (r.x0 + 1.3);
-              const rlen = Math.min(riseH / 0.4, roomLen);
-              if (rlen >= 3.2) {
-                const landed = r.roof + rlen * 0.4;
-                this._queueBox(cx, landed - 0.28, cz, cw, 0.28, cd, roofMat);
-                this._addWedgeRamp(cx - cw * 0.5 - rlen, cx - cw * 0.5, cz - 1.6, cz + 1.6, r.roof, landed, '+x', roofMat);
+            const holes = { n: [], s: [], e: [], w: [] };
+            const doorSides = r.ramp === 'e' || r.ramp === 'w' ? ['n', 's'] : ['e', 'w'];
+            for (const side of doorSides) {
+              if (side === 'e' || side === 'w') {
+                const span0 = Math.max(r.z0 + T, stair.axis === 'z' ? stair.z1 : stair.z1);
+                const span1 = r.z1 - T;
+                let g0 = (span0 + span1) * 0.5 - 2.25 + (rng() < 0.5 ? 0 : 1);
+                g0 = Math.max(span0, Math.min(g0, span1 - 4.5));
+                if (span1 - g0 >= 4.5) {
+                  holes[side].push([g0, g0 + 4.5]);
+                  const x0 = side === 'w' ? r.x0 : r.x1 - T;
+                  this._openings.push({ x0, x1: x0 + T, z0: g0, z1: g0 + 4.5 });
+                }
+              } else {
+                const span0 = Math.max(r.x0 + T, stair.axis === 'x' ? stair.x1 : stair.x1);
+                const span1 = r.x1 - T;
+                let g0 = (span0 + span1) * 0.5 - 2.25 + (rng() < 0.5 ? 0 : 1);
+                g0 = Math.max(span0, Math.min(g0, span1 - 4.5));
+                if (span1 - g0 >= 4.5) {
+                  holes[side].push([g0, g0 + 4.5]);
+                  const z0 = side === 'n' ? r.z0 : r.z1 - T;
+                  this._openings.push({ x0: g0, x1: g0 + 4.5, z0, z1: z0 + T });
+                }
               }
+            }
+            if (theme === 'desert' && !r.wing && rng() < 0.8) {
+              const side = doorSides[0];
+              if (side === 'e' || side === 'w') {
+                const g0 = r.z0 + T + 0.8;
+                if (!holes[side].some((h) => g0 < h[1] + 1 && g0 + 3 > h[0] - 1)) {
+                  holes[side].push([g0, g0 + 3]);
+                  const x0 = side === 'w' ? r.x0 : r.x1 - T;
+                  this._openings.push({ x0, x1: x0 + T, z0: g0, z1: g0 + 3 });
+                }
+              }
+            }
+            this._gapWall(r.x0, r.z1 - T, r.x1, r.z1, 0, wallH, wallMat, holes.s, 'wall');
+            this._gapWall(r.x0, r.z0, r.x1, r.z0 + T, 0, wallH, wallMat, holes.n, 'wall');
+            this._gapWall(r.x0, r.z0 + T, r.x0 + T, r.z1 - T, 0, wallH, wallMat, holes.w, 'wall');
+            this._gapWall(r.x1 - T, r.z0 + T, r.x1, r.z1 - T, 0, wallH, wallMat, holes.e, 'wall');
+            if (theme === 'maze' && !r.wing) {
+              const z0 = stair.axis === 'x' ? stair.z1 : r.z0 + T + 1;
+              const z1 = r.z1 - T;
+              const mid = (z0 + z1) * 0.5;
+              if (z1 - z0 > 6) this._gapWall((r.x0 + r.x1) * 0.5 - 0.25, z0, (r.x0 + r.x1) * 0.5 + 0.25, z1, 0, wallH, wallMat, [[mid - 2, mid + 2]], 'wall');
+            }
+          }
+
+          let slabZ0 = r.z0;
+          let slabZ1 = r.z1;
+          let slabX0 = r.x0;
+          let slabX1 = r.x1;
+          if (stair.axis === 'x' && stairSide === 'n') slabZ0 = stair.z1;
+          else if (stair.axis === 'x' && stairSide === 's') slabZ1 = stair.z0;
+          else if (stair.axis === 'z' && stairSide === 'w') slabX0 = stair.x1;
+          else if (stair.axis === 'z' && stairSide === 'e') slabX1 = stair.x0;
+          this._queueBox((slabX0 + slabX1) * 0.5, wallH, (slabZ0 + slabZ1) * 0.5, slabX1 - slabX0, SLAB, slabZ1 - slabZ0, roofMat, 'roof');
+          if (theme === 'void') {
+            const posts = [[slabX0 + 0.4, slabZ0 + 0.4], [slabX1 - 0.4, slabZ0 + 0.4], [slabX0 + 0.4, slabZ1 - 0.4], [slabX1 - 0.4, slabZ1 - 0.4]];
+            for (const [px, pz] of posts) this._queueBox(px, 0, pz, 0.45, wallH, 0.45, wallMat, 'post');
+          }
+          if (theme !== 'void' && stairSide === 'n') this._queueBox((r.x0 + r.x1) * 0.5, wallH, r.z0 + T * 0.5, r.x1 - r.x0, SLAB, T, roofMat, 'roof');
+          if (theme !== 'void' && stairSide === 's') this._queueBox((r.x0 + r.x1) * 0.5, wallH, r.z1 - T * 0.5, r.x1 - r.x0, SLAB, T, roofMat, 'roof');
+          if (theme !== 'void' && stairSide === 'w') this._queueBox(r.x0 + T * 0.5, wallH, (r.z0 + r.z1) * 0.5, T, SLAB, r.z1 - r.z0, roofMat, 'roof');
+          if (theme !== 'void' && stairSide === 'e') this._queueBox(r.x1 - T * 0.5, wallH, (r.z0 + r.z1) * 0.5, T, SLAB, r.z1 - r.z0, roofMat, 'roof');
+
+          const runId = `s${index}`;
+          if (stair.axis === 'x') {
+            const zc = (stair.z0 + stair.z1) * 0.5;
+            for (let i = 0; i < nSteps; i++) {
+              const h = Math.min(r.roof, (i + 1) * RISE);
+              this._queueBox(stair.x0 + TREAD * (i + 0.5), 0, zc, TREAD, h, STAIR_W, wallMat, 'stair', { stairRun: runId, stairIndex: i });
+            }
+          } else {
+            const xc = (stair.x0 + stair.x1) * 0.5;
+            for (let i = 0; i < nSteps; i++) {
+              const h = Math.min(r.roof, (i + 1) * RISE);
+              this._queueBox(xc, 0, stair.z0 + TREAD * (i + 0.5), STAIR_W, h, TREAD, wallMat, 'stair', { stairRun: runId, stairIndex: i });
+            }
+          }
+
+          const lip = (x0, z0, x1, z1, gaps) => {
+            this._gapWall(x0, z0, x1, z1, r.roof, 0.6, trimMat, gaps, 'parapet');
+          };
+          const landX = r.ramp === 's' || r.ramp === 'n' ? [r.x1 - 0.5 - LAND, r.x1 - 0.5] : null;
+          const landZ = r.ramp === 'e' || r.ramp === 'w' ? [r.z1 - 0.5 - LAND, r.z1 - 0.5] : null;
+          if (r.ramp === 's') lip(slabX0, slabZ1 - 0.45, slabX1, slabZ1 - 0.08, [landX]);
+          if (r.ramp === 'n') lip(slabX0, slabZ0 + 0.08, slabX1, slabZ0 + 0.45, [landX]);
+          if (r.ramp !== 'w') lip(slabX0 + 0.08, slabZ0 + 0.55, slabX0 + 0.45, slabZ1 - 0.55, []);
+          if (r.ramp !== 'e') lip(slabX1 - 0.45, slabZ0 + 0.55, slabX1 - 0.08, slabZ1 - 0.55, []);
+          if (r.ramp === 'w') lip(slabX0 + 0.08, slabZ0 + 0.55, slabX0 + 0.45, slabZ1 - 0.55, [landZ]);
+          if (r.ramp === 'e') lip(slabX1 - 0.45, slabZ0 + 0.55, slabX1 - 0.08, slabZ1 - 0.55, [landZ]);
+
+          const len = r.roof / RISE;
+          if (r.ramp === 's' || r.ramp === 'n') {
+            const x1 = r.x1 - 0.5;
+            const x0 = x1 - LAND;
+            const zOut = r.ramp === 's' ? r.z1 : r.z0 - RAMP_W;
+            const zIn = r.ramp === 's' ? r.z1 + RAMP_W : r.z0;
+            this._queueBox((x0 + x1) * 0.5, 0, (zOut + zIn) * 0.5, LAND, r.roof, RAMP_W, roofMat, 'landing');
+            this._addWedgeRamp(x0 - len, x0, Math.min(zOut, zIn), Math.max(zOut, zIn), 0, r.roof, '+x', roofMat);
+          } else {
+            const z1 = r.z1 - 0.5;
+            const z0 = z1 - LAND;
+            const xOut = r.ramp === 'e' ? r.x1 : r.x0 - RAMP_W;
+            const xIn = r.ramp === 'e' ? r.x1 + RAMP_W : r.x0;
+            this._queueBox((xOut + xIn) * 0.5, 0, (z0 + z1) * 0.5, RAMP_W, r.roof, LAND, roofMat, 'landing');
+            this._addWedgeRamp(Math.min(xOut, xIn), Math.max(xOut, xIn), z0 - len, z0, 0, r.roof, '+z', roofMat);
+          }
+
+          if (loft.has(index)) {
+            const top = r.roof + 2.8;
+            const cx = (slabX0 + slabX1) * 0.5;
+            const cz = (slabZ0 + slabZ1) * 0.5;
+            const lw = Math.min(6, (slabX1 - slabX0) * 0.45);
+            const ld = Math.min(5, (slabZ1 - slabZ0) * 0.45);
+            if (lw > 3 && ld > 3) {
+              this._queueBox(cx, top - SLAB, cz, lw, SLAB, ld, roofMat, 'roof');
+              const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+              for (const [sx, sz] of corners) {
+                this._queueBox(cx + sx * (lw * 0.5 - 0.3), r.roof, cz + sz * (ld * 0.5 - 0.3), 0.4, top - SLAB - r.roof, 0.4, wallMat, 'post');
+              }
+              const rlen = (top - r.roof) / RISE;
+              this._addWedgeRamp(cx - lw * 0.5 - rlen, cx - lw * 0.5, cz - 1.4, cz + 1.4, r.roof, top, '+x', roofMat);
             }
           }
 
           if (r.tower) {
-            const capY = Math.max(r.roof + 3.4, 10.2);
-            const tx = r.x0 < 0 ? r.x0 + 4.2 : r.x1 - 4.2;
-            const tz = r.z0 + (r.z1 - r.z0) * 0.72;
-            this._queueBox(tx, r.roof, tz, 3.2, Math.max(0.4, capY - r.roof - 0.35), 3.2, wallMat);
-            this._queueBox(tx, capY - 0.35, tz, 6.0, 0.35, 6.0, roofMat);
-            const climb = Math.min((capY - r.roof) / 0.4, 12);
-            if (r.x0 < 0) this._addWedgeRamp(tx + 1.5, tx + 1.5 + climb, tz + 1.7, tz + 4.6, r.roof, capY, '-x', roofMat);
-            else this._addWedgeRamp(tx - 1.5 - climb, tx - 1.5, tz + 1.7, tz + 4.6, r.roof, capY, '+x', roofMat);
+            const capY = r.roof + 4;
             const inward = r.x0 < 0 ? 1 : -1;
-            for (let i = 0; i < 4; i++) {
-              this._queueBox(tx + inward * (4.2 + i * 2.6), r.roof + 1.05 * (i + 1) - 0.28, tz - 3.3, 2.5, 0.3, 2.5, roofMat);
+            const tx = r.x0 < 0 ? r.x0 + 8 : r.x1 - 8;
+            const tz = (r.z0 + r.z1) * 0.55;
+            this._queueBox(tx, r.roof, tz, 2.4, capY - SLAB - r.roof, 2.4, wallMat, 'post');
+            this._queueBox(tx, capY - SLAB, tz, 6, SLAB, 6, roofMat, 'roof');
+            const climb = (capY - r.roof) / RISE;
+            if (inward > 0) this._addWedgeRamp(tx + 3, tx + 3 + climb, tz - 1.4, tz + 1.4, r.roof, capY, '-x', roofMat);
+            else this._addWedgeRamp(tx - 3 - climb, tx - 3, tz - 1.4, tz + 1.4, r.roof, capY, '+x', roofMat);
+            this._queueBox(tx, capY, tz, 0.6, 1.6, 0.6, trimMat, 'trim');
+            for (let i = 0; i < 3; i++) {
+              this._queueBox(tx + inward * (4.2 + i * 2.8), r.roof, tz - 3.2, 2.4, 0.4 * (i + 1), 2.4, roofMat, 'pad');
             }
-            this._queueBox(tx, capY, tz, 0.7, 1.7, 0.7, wallMat);
           }
+          r._stair = stair;
+          r._slab = { x0: slabX0, x1: slabX1, z0: slabZ0, z1: slabZ1 };
         });
 
-        // Courtyard curtain. Opening is about 30m by 30m, the same order as the castle court.
-        const doorN = [-2.5, 2.5];
-        this._gapWall(-15.7, -8.75, 15.7, -8.05, 0, 4.5, wallMat, [doorN]);
-        this._gapWall(-15.7, 22.55, 15.7, 23.25, 0, 4.5, wallMat, [doorN]);
-        this._gapWall(-15.9, -8.05, -15.15, 22.55, 0, 4.5, wallMat, [[9.2, 14.2]]);
-        this._gapWall(15.15, -8.05, 15.9, 22.55, 0, 4.5, wallMat, [[9.2, 14.2]]);
-        this._lip(-15.4, -8.75, 15.4, -8.15, 4.5, 0.85, wallMat, [doorN]);
-        this._lip(-15.4, 22.65, 15.4, 23.25, 4.5, 0.85, wallMat, [doorN]);
-
-        // Roof bridges across the 3m alleys so neighboring halls share a loop.
-        const linkable = (a, b) => {
-          const xGap = Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1));
-          const zGap = Math.max(0, Math.max(a.z0, b.z0) - Math.min(a.z1, b.z1));
-          const xOver = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
-          const zOver = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
-          if (xGap > 0.4 && xGap < 4.2 && zOver > 6) return { axis: 'x', gap: xGap, over: zOver };
-          if (zGap > 0.4 && zGap < 6.5 && xOver > 6) return { axis: 'z', gap: zGap, over: xOver };
-          return null;
+        const link = (a, b) => {
+          const left = a.x1 <= b.x0 ? a : b;
+          const right = left === a ? b : a;
+          const gap = right.x0 - left.x1;
+          if (gap < 2.5 || gap > 3.5) return;
+          const lowZ = Math.max(a.z0, b.z0);
+          const highZ = Math.min(a.z1, b.z1);
+          const stairsNorth = a.ramp === 's';
+          const zA = stairsNorth ? lowZ + 6.4 : lowZ + 1.2;
+          const zB = stairsNorth ? highZ - 1.2 : highZ - 6.4;
+          if (zB - zA < 3) return;
+          const zc = (zA + zB) * 0.5;
+          if (Math.abs(a.roof - b.roof) < 0.05) {
+            this._queueBox((left.x1 + right.x0) * 0.5, a.roof - SLAB, zc, gap, SLAB, 3, roofMat, 'bridge');
+            this._queueBox(left.x1 + 0.45, 0, zc - 0.9, 0.4, a.roof - SLAB, 0.4, wallMat, 'post');
+            this._queueBox(right.x0 - 0.45, 0, zc + 0.9, 0.4, a.roof - SLAB, 0.4, wallMat, 'post');
+          } else {
+            const low = a.roof < b.roof ? a : b;
+            const high = low === a ? b : a;
+            const dir = high.x0 >= low.x1 ? '+x' : '-x';
+            this._addWedgeRamp(left.x1, right.x0, zc - 1.4, zc + 1.4, low.roof, high.roof, dir, roofMat);
+          }
         };
         for (let i = 0; i < rooms.length; i++) {
           for (let j = i + 1; j < rooms.length; j++) {
-            const hit = linkable(rooms[i], rooms[j]);
-            if (!hit) continue;
-            const a = rooms[i].roof <= rooms[j].roof ? rooms[i] : rooms[j];
-            const b = a === rooms[i] ? rooms[j] : rooms[i];
-            if (Math.abs(a.roof - b.roof) > 1.15) continue;
-            if (hit.axis === 'x') {
-              const x0 = Math.min(a.x1, b.x1) - 0.2;
-              const x1 = Math.max(a.x0, b.x0) + 0.2;
-              const zc = (Math.max(a.z0, b.z0) + Math.min(a.z1, b.z1)) * 0.5;
-              this._queueBox((Math.min(x0, x1) + Math.max(x0, x1)) * 0.5, a.roof - 0.22, zc, Math.abs(x1 - x0) + 1.6, 0.24, 3.6, roofMat);
-              if (b.roof - a.roof > 0.35) {
-                const bx = b.x0 > a.x1 ? b.x0 + 0.2 : b.x1 - 0.2 - (b.roof - a.roof) / 0.4;
-                const ex = bx + (b.roof - a.roof) / 0.4;
-                this._addWedgeRamp(Math.min(bx, ex), Math.max(bx, ex), zc - 1.5, zc + 1.5, a.roof, b.roof, b.x0 > a.x1 ? '+x' : '-x', roofMat);
-              }
-            }
+            const az = Math.min(rooms[i].z1, rooms[j].z1) - Math.max(rooms[i].z0, rooms[j].z0);
+            if (az > 8) link(rooms[i], rooms[j]);
           }
         }
 
+        this._gapWall(-15.5, -8.5, 15.5, -8, 0, 4.4, wallMat, [[-2.5, 2.5]], 'wall');
+        this._gapWall(-15.5, 22.5, 15.5, 23, 0, 4.4, wallMat, [[-2.5, 2.5]], 'wall');
+        this._gapWall(-16, -8, -15.5, 22.5, 0, 4.4, wallMat, [[6, 11]], 'wall');
+        this._gapWall(15.5, -8, 16, 22.5, 0, 4.4, wallMat, [[6, 11]], 'wall');
+        this._gapWall(-15.2, -8.5, 15.2, -8.05, 4.4, 0.6, trimMat, [[-2.5, 2.5]], 'parapet');
+        this._gapWall(-15.2, 22.55, 15.2, 23, 4.4, 0.6, trimMat, [[-2.5, 2.5]], 'parapet');
+        this._openings.push({ x0: -2.5, x1: 2.5, z0: -8.5, z1: -8 });
+        this._openings.push({ x0: -2.5, x1: 2.5, z0: 22.5, z1: 23 });
+        this._openings.push({ x0: -16, x1: -15.5, z0: 6, z1: 11 });
+        this._openings.push({ x0: 15.5, x1: 16, z0: 6, z1: 11 });
+
         if (theme === 'void') {
           const islands = [
-            { x: -8.2, z: -5.5, w: 5.4, d: 3.1, h: 3.1, dir: '+x' },
-            { x: 0, z: -5.6, w: 5.2, d: 3.0, h: 4.2, dir: '+x' },
-            { x: 8.4, z: -5.4, w: 5.2, d: 3.1, h: 5.2, dir: '-x' },
-            { x: -11.4, z: 19.2, w: 5.4, d: 3.4, h: 6.2, dir: '+x' },
-            { x: 11.4, z: 19.2, w: 5.4, d: 3.4, h: 7.4, dir: '-x' },
+            { x: -6, z: -5.5, w: 3.5, d: 3, h: 2 },
+            { x: 8, z: -5.5, w: 3.5, d: 3, h: 2.4 },
+            { x: -6, z: 18.5, w: 3.5, d: 3, h: 2 },
+            { x: 6, z: 18.5, w: 3.5, d: 3, h: 2 },
           ];
           for (const isl of islands) {
-            this._queueBox(isl.x, isl.h - 0.28, isl.z, isl.w, 0.28, isl.d, roofMat);
-            this._queueBox(isl.x, isl.h, isl.z, 1.5, 2.2, 1.5, wallMat);
-            const len = Math.min(isl.h / 0.4, 9);
-            const xLo = isl.dir === '+x' ? isl.x - isl.w * 0.5 - len : isl.x + isl.w * 0.5;
-            const xHi = isl.dir === '+x' ? isl.x - isl.w * 0.5 : isl.x + isl.w * 0.5 + len;
-            this._addWedgeRamp(Math.min(xLo, xHi), Math.max(xLo, xHi), isl.z - 1.35, isl.z + 1.35, 0, isl.h, isl.dir, roofMat);
+            const base = isl.h - SLAB;
+            this._queueBox(isl.x, base, isl.z, isl.w, SLAB, isl.d, roofMat, 'roof');
+            for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+              this._queueBox(isl.x + sx * (isl.w * 0.5 - 0.35), 0, isl.z + sz * (isl.d * 0.5 - 0.35), 0.45, base, 0.45, wallMat, 'post');
+            }
+            this._queueBox(isl.x, isl.h, isl.z, 1.2, 2, 1.2, trimMat, 'trim');
+            const len = isl.h / RISE;
+            const x1 = isl.x - isl.w * 0.5;
+            this._queueBox(x1 - LAND * 0.5, 0, isl.z, LAND, isl.h, 3, roofMat, 'landing');
+            this._addWedgeRamp(x1 - LAND - len, x1 - LAND, isl.z - 1.5, isl.z + 1.5, 0, isl.h, '+x', roofMat);
           }
         }
 
         if (theme === 'maze') {
-          const bands = [
-            { x0: -14.2, x1: -9.4, z0: -6.2, z1: -3.6, h: 3.2 },
-            { x0: 9.4, x1: 14.2, z0: -6.2, z1: -3.6, h: 3.5 },
-            { x0: -14.2, x1: -9.6, z0: 18.4, z1: 21.2, h: 3.3 },
-            { x0: 9.6, x1: 14.2, z0: 18.4, z1: 21.2, h: 3.6 },
+          const blocks = [
+            { x: -12, z: -6, w: 4, d: 2.4, h: 3.2 },
+            { x: 12, z: -6, w: 4, d: 2.4, h: 3.2 },
+            { x: -12, z: 19, w: 4, d: 2.4, h: 2.8 },
+            { x: 12, z: 19, w: 4, d: 2.4, h: 2.8 },
           ];
-          for (const b of bands) {
-            this._queueBox((b.x0 + b.x1) * 0.5, 0, (b.z0 + b.z1) * 0.5, b.x1 - b.x0, b.h, b.z1 - b.z0, wallMat);
-            this._queueBox((b.x0 + b.x1) * 0.5, b.h - 0.22, (b.z0 + b.z1) * 0.5, (b.x1 - b.x0) + 0.6, 0.24, Math.max(2.2, (b.z1 - b.z0) + 0.4), roofMat);
-            const inner = Math.abs(b.x0) < Math.abs(b.x1) ? b.x0 : b.x1;
-            const len = Math.min(6.2, b.h / 0.4, Math.max(3, Math.abs(inner) - 1.6));
-            const far = inner + (inner > 0 ? -len : len);
-            const mz = (b.z0 + b.z1) * 0.5;
-            this._addWedgeRamp(Math.min(inner, far), Math.max(inner, far), mz - 1.2, mz + 1.2, 0, b.h, inner > far ? '+x' : '-x', roofMat);
+          for (const b of blocks) {
+            if ((b.x) ** 2 + (b.z - 10) ** 2 < 14 * 14) continue;
+            this._queueBox(b.x, 0, b.z, b.w, b.h, b.d, wallMat, 'wall');
+            const len = b.h / RISE;
+            const face = b.x > 0 ? b.x - b.w * 0.5 : b.x + b.w * 0.5;
+            if (b.x > 0) {
+              this._queueBox(face - LAND * 0.5, 0, b.z, LAND, b.h, 2.2, roofMat, 'landing');
+              this._addWedgeRamp(face - LAND - len, face - LAND, b.z - 1.1, b.z + 1.1, 0, b.h, '+x', roofMat);
+            } else {
+              this._queueBox(face + LAND * 0.5, 0, b.z, LAND, b.h, 2.2, roofMat, 'landing');
+              this._addWedgeRamp(face + LAND, face + LAND + len, b.z - 1.1, b.z + 1.1, 0, b.h, '-x', roofMat);
+            }
           }
         }
 
         if (theme === 'desert' || theme === 'grass') {
           const ridges = [
-            { x: 40, z: -26, len: 9, h: 2.4, axis: 'z' },
-            { x: -40, z: -26, len: 9, h: 2.2, axis: 'z' },
-            { x: 40, z: 24, len: 8, h: 2.0, axis: 'x' },
-            { x: -40, z: 24, len: 8, h: 1.8, axis: 'x' },
+            { x: 40, z: -26, len: 8, h: 2.4, axis: 'x' },
+            { x: -40, z: -26, len: 8, h: 2.4, axis: 'x' },
+            { x: 40, z: 24, len: 6, h: 2, axis: 'z' },
+            { x: -40, z: 24, len: 6, h: 2, axis: 'z' },
           ];
           for (const d of ridges) {
             if (Math.abs(d.x) > 37 && Math.abs(d.z) > 37) continue;
-            if (d.axis === 'z') {
-              this._addWedgeRamp(d.x - 2.2, d.x + 2.2, d.z - d.len * 0.5, d.z, 0, d.h, '+z', roofMat);
-              this._addWedgeRamp(d.x - 2.2, d.x + 2.2, d.z, d.z + d.len * 0.5, 0, d.h, '-z', roofMat);
+            if (d.axis === 'x') {
+              this._addWedgeRamp(d.x - d.len * 0.5, d.x, d.z - 2, d.z + 2, 0, d.h, '+x', roofMat);
+              this._addWedgeRamp(d.x, d.x + d.len * 0.5, d.z - 2, d.z + 2, 0, d.h, '-x', roofMat);
             } else {
-              this._addWedgeRamp(d.x - d.len * 0.5, d.x, d.z - 2.2, d.z + 2.2, 0, d.h, '+x', roofMat);
-              this._addWedgeRamp(d.x, d.x + d.len * 0.5, d.z - 2.2, d.z + 2.2, 0, d.h, '-x', roofMat);
+              this._addWedgeRamp(d.x - 2, d.x + 2, d.z - d.len * 0.5, d.z, 0, d.h, '+z', roofMat);
+              this._addWedgeRamp(d.x - 2, d.x + 2, d.z, d.z + d.len * 0.5, 0, d.h, '-z', roofMat);
             }
           }
         }
 
         if (theme === 'desert') {
-          const arches = [[0, -6.2, 'x'], [0, 25.2, 'x'], [-13.4, 4.2, 'z'], [13.4, 16.4, 'z']];
+          const arches = [[0, -5.5, 'x'], [0, 26, 'x'], [-12, 4, 'z'], [12, 15, 'z']];
           for (const [x, z, axis] of arches) {
+            if (x * x + (z - 10) * (z - 10) < 13 * 13) continue;
             if (axis === 'x') {
-              this._queueBox(x - 3.1, 0, z, 1.1, 3.3, 1.1, wallMat);
-              this._queueBox(x + 3.1, 0, z, 1.1, 3.3, 1.1, wallMat);
-              this._queueBox(x, 3.3, z, 7.2, 0.7, 1.15, wallMat);
+              this._queueBox(x - 2.6, 0, z, 0.8, 3.2, 0.8, wallMat, 'post');
+              this._queueBox(x + 2.6, 0, z, 0.8, 3.2, 0.8, wallMat, 'post');
+              this._queueBox(x, 3.2, z, 6, 0.5, 0.8, trimMat, 'trim');
             } else {
-              this._queueBox(x, 0, z - 2.6, 1.1, 3.3, 1.1, wallMat);
-              this._queueBox(x, 0, z + 2.6, 1.1, 3.3, 1.1, wallMat);
-              this._queueBox(x, 3.3, z, 1.15, 0.7, 6.4, wallMat);
+              this._queueBox(x, 0, z - 2.2, 0.8, 3.2, 0.8, wallMat, 'post');
+              this._queueBox(x, 0, z + 2.2, 0.8, 3.2, 0.8, wallMat, 'post');
+              this._queueBox(x, 3.2, z, 0.8, 0.5, 5.2, trimMat, 'trim');
             }
           }
         }
 
         const props = [];
-        const prop = (x, z, w, h, d) => {
-          if (this._keepout(x, z)) return;
-          if (Math.abs(x) > 39 && Math.abs(z) > 39) return;
-          props.push({ x, y: 0, z, w, h, d });
-        };
         if (theme === 'cemetery') {
           for (const r of rooms) {
-            prop(r.x0 + 2.4, r.z0 + 2.4, 1.3, 1.05, 0.7);
-            prop(r.x1 - 2.4, r.z1 - 2.6, 1.2, 1.2, 0.65);
+            placeProp(props, r._slab.x0 + 1.6, 0, r._slab.z0 + 1.6, 1.1, 0.9, 0.55);
+            placeProp(props, r._slab.x1 - 1.6, 0, r._slab.z1 - 1.6, 1.1, 1.05, 0.55);
           }
         } else if (theme === 'hospital') {
-          for (const r of rooms) prop((r.x0 + r.x1) * 0.5, (r.z0 + r.z1) * 0.5 + 1.6, 1.9, 0.75, 0.8);
+          for (const r of rooms) placeProp(props, (r._slab.x0 + r._slab.x1) * 0.5, 0, (r._slab.z0 + r._slab.z1) * 0.5, 1.8, 0.7, 0.75);
+        } else if (theme === 'city') {
+          for (const r of rooms) {
+            if (r.tower) continue;
+            const inset = 2.2;
+            for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+              const px = sx > 0 ? r._slab.x1 - inset : r._slab.x0 + inset;
+              const pz = sz > 0 ? r._slab.z1 - inset : r._slab.z0 + inset;
+              if (!this._blockedBox(px, 0, pz, 0.55, r.roof - SLAB, 0.55)) {
+                this._queueBox(px, 0, pz, 0.55, r.roof - SLAB, 0.55, wallMat, 'post');
+              }
+            }
+          }
         } else if (theme === 'jungle') {
           for (const r of rooms) {
-            prop(r.x0 - 1.4, r.z0 - 1.4, 1.25, 6.5, 1.25);
-            prop(r.x1 + 1.4, r.z1 + 1.2, 1.15, 7.2, 1.15);
+            placeProp(props, r.x0 - 1.3, 0, r.z0 - 1.3, 1.15, 6.4, 1.15);
+            placeProp(props, r.x1 + 1.3, 0, r.z1 + 1.3, 1.15, 7, 1.15);
           }
-          prop(40, -24, 1.4, 8, 1.4);
-          prop(-40, -24, 1.3, 7.4, 1.3);
         } else if (theme === 'grass') {
-          const rocks = [[40, -24], [-40, -24], [40, 24], [-40, 24], [28, -40], [-28, -40], [8, 40], [-8, 40]];
-          for (const [x, z] of rocks) prop(x, z, 2.2, 1.5, 1.7);
-        } else if (theme === 'city') {
-          for (const r of rooms.filter((n) => n.wing)) {
-            prop(r.x0 + 3.5, r.z0 + 3.5, 0.7, r.roof - 0.4, 0.7);
-            prop(r.x1 - 3.5, r.z0 + 3.5, 0.7, r.roof - 0.4, 0.7);
-            prop(r.x0 + 3.5, r.z1 - 3.5, 0.7, r.roof - 0.4, 0.7);
-            prop(r.x1 - 3.5, r.z1 - 3.5, 0.7, r.roof - 0.4, 0.7);
+          for (const [x, z] of [[40, -26], [-40, -26], [40, 24], [-40, 24], [0, 40], [0, -42]]) {
+            placeProp(props, x, 0, z, 2, 1.3, 1.6);
           }
         }
+        const before = this.physics.boxes.length;
         this._addInstances(props, theme === 'jungle' ? wallMat : roofMat);
+        for (let i = before; i < this.physics.boxes.length; i++) this.physics.boxes[i].kind = 'prop';
 
         this._flushQueued();
 
         if (theme === 'shifting') {
-          const halls = rooms.filter((r) => !r.wing);
-          halls.slice(0, 6).forEach((r, i) => {
-            const cx = (r.x0 + r.x1) * 0.5;
-            const cz = (r.z0 + r.z1) * 0.5 + (r.ramp === 's' ? 2.4 : r.ramp === 'n' ? -2.4 : 0);
-            const mesh = this._addBox(cx, 0, cz, 2.2, 3.3, 2.2, wallMat);
+          rooms.filter((r) => !r.wing).slice(0, 6).forEach((r, i) => {
+            const cx = (r._slab.x0 + r._slab.x1) * 0.5;
+            const cz = (r._slab.z0 + r._slab.z1) * 0.5;
+            const reach = Math.min(r._slab.x1 - 1.6, cx + 2.2) - Math.max(r._slab.x0 + 1.6, cx - 2.2);
+            const amp = Math.max(0.8, Math.min(2.2, reach * 0.5));
+            if (this._blockedBox(cx, 0, cz, 2.2 + amp * 2, 3.2, 2.2)) return;
+            const mesh = this._addBox(cx, 0, cz, 2.2, 3.2, 2.2, wallMat);
             const box = this.physics.boxes[this.physics.boxes.length - 1];
             box.dynamic = true;
-            const roomHalf = (r.x1 - r.x0) * 0.5 - 3.4;
+            box.kind = 'mover';
             this._movers.push({
-              mesh,
-              box,
-              axis: 'x',
-              amp: Math.max(1.3, Math.min(2.8, roomHalf)),
-              speed: 0.32 + (i % 3) * 0.07,
-              phase: rng() * Math.PI * 2,
-              ox: cx,
-              oz: cz,
-              oy: mesh.position.y,
-              hw: 1.1,
-              hd: 1.1,
+              mesh, box, axis: 'x', amp, speed: 0.32 + (i % 3) * 0.07,
+              phase: rng() * Math.PI * 2, ox: cx, oz: cz, oy: mesh.position.y, hw: 1.1, hd: 1.1,
             });
           });
         }
@@ -4342,13 +4473,13 @@
         const rng = this._rng(nextSeed);
         const themes = {
           maze: { bg: 0x07140c, fog: 0x12301c, sky: 0x3d8f4a, hemiSky: 0x8fd18a, hemiGround: 0x1a2a14, hemi: 0.72, sun: 0xd6f5a8, sunI: 1.15, bounce: 0x2f6b3a, bounceI: 0.32, fogDensity: 0.018, lantern: 0x9be56a, wall: 0xb6f07a, floor: '#1f6b32', wallC: '#0e3d22' },
-          city: { bg: 0x1a120c, fog: 0x3a2a22, sky: 0xe39a55, hemiSky: 0xf0b27a, hemiGround: 0x2a2118, hemi: 0.62, sun: 0xffc48a, sunI: 1.25, bounce: 0x8a5a3a, bounceI: 0.28, fogDensity: 0.016, lantern: 0xffb060, wall: 0xffc080, floor: '#6a625c', wallC: '#8d949e' },
+          city: { bg: 0x3a2e24, fog: 0x8a7560, sky: 0xf2c48a, hemiSky: 0xffe6c2, hemiGround: 0xa07848, hemi: 1.05, sun: 0xffe0b0, sunI: 1.65, bounce: 0xe0a060, bounceI: 0.5, fogDensity: 0.01, lantern: 0xffc080, wall: 0xffd8b0, floor: '#d2c2a6', wallC: '#e4d5c0' },
           cemetery: { bg: 0x10140f, fog: 0x1c2820, sky: 0x6d8a78, hemiSky: 0xa8c4b0, hemiGround: 0x1a2218, hemi: 0.48, sun: 0xc5d6c8, sunI: 0.72, bounce: 0x3d5a48, bounceI: 0.2, fogDensity: 0.028, lantern: 0xc6e2c0, wall: 0xd5e6cf, floor: '#3e4a38', wallC: '#8a8f86' },
           hospital: { bg: 0xe7f2f4, fog: 0xd5e6ea, sky: 0xf4fbff, hemiSky: 0xf7fffe, hemiGround: 0xb7d4cf, hemi: 0.95, sun: 0xffffff, sunI: 1.35, bounce: 0x9fd8ea, bounceI: 0.4, fogDensity: 0.012, lantern: 0xd6fff2, wall: 0xf2fffb, floor: '#d5e4e2', wallC: '#e7f6f2' },
           desert: { bg: 0xe8c27a, fog: 0xf0d7a0, sky: 0xffd27a, hemiSky: 0xffe0a8, hemiGround: 0xc48a4a, hemi: 0.85, sun: 0xfff1c2, sunI: 1.5, bounce: 0xe09a4a, bounceI: 0.35, fogDensity: 0.012, lantern: 0xffcc77, wall: 0xffd59a, floor: '#e2b15a', wallC: '#c4843a' },
           jungle: { bg: 0x083018, fog: 0x146034, sky: 0x4ecf6a, hemiSky: 0xb6f5a0, hemiGround: 0x1c4a22, hemi: 0.8, sun: 0xfff2b0, sunI: 1.3, bounce: 0x2f8a44, bounceI: 0.34, fogDensity: 0.02, lantern: 0xc6ff7a, wall: 0xd8ff9a, floor: '#1f8a3a', wallC: '#6a3a1c' },
           grass: { bg: 0x8fbf4a, fog: 0xb7d96a, sky: 0xc6e86a, hemiSky: 0xe4f7a4, hemiGround: 0x6a8a32, hemi: 0.9, sun: 0xfff6c8, sunI: 1.35, bounce: 0x8aaa44, bounceI: 0.3, fogDensity: 0.012, lantern: 0xe8ffb0, wall: 0xf4ffd0, floor: '#7ec44a', wallC: '#8d8a84' },
-          void: { bg: 0x020208, fog: 0x12081c, sky: 0x2a0a3a, hemiSky: 0x6a3a88, hemiGround: 0x0a0610, hemi: 0.22, sun: 0xb388ff, sunI: 0.35, bounce: 0x401060, bounceI: 0.18, fogDensity: 0.016, lantern: 0xc080ff, wall: 0x9b6bff, floor: '#070710', wallC: '#3a2058' },
+          void: { bg: 0x1a1028, fog: 0x3a2060, sky: 0x7a4aa8, hemiSky: 0xd4c0f0, hemiGround: 0x301848, hemi: 0.78, sun: 0xe4d0ff, sunI: 1.05, bounce: 0x9050d0, bounceI: 0.42, fogDensity: 0.012, lantern: 0xe0b8ff, wall: 0xd0a8ff, floor: '#3a2460', wallC: '#9a74d0' },
           shifting: { bg: 0x070014, fog: 0x160028, sky: 0x3a0060, hemiSky: 0xff4fd8, hemiGround: 0x061018, hemi: 0.55, sun: 0x39fff2, sunI: 0.9, bounce: 0xff2bd6, bounceI: 0.45, fogDensity: 0.014, lantern: 0x5dfff6, wall: 0xff4ad8, floor: '#120018', wallC: '#12343a' },
         };
         const t = themes[nextId];
@@ -4377,7 +4508,7 @@
             g.lineWidth = 6;
             for (let i = -s; i < s * 2; i += 28) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke(); }
           }
-        }, 0xffffff, nextId === 'hospital' ? 6 : 8);
+        }, 0xffffff, 1);
         const wallMat = this._themeMat((g, s) => {
           g.fillStyle = t.wallC;
           g.fillRect(0, 0, s, s);
@@ -4389,10 +4520,18 @@
             g.strokeStyle = '#6a4224';
             for (let x = 4; x < s; x += 14) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 6, s); g.stroke(); }
           }
-        }, 0xffffff, 3);
+        }, 0xffffff, 1);
+        const trimHex = nextId === 'void' ? '#d7c2ff' : nextId === 'shifting' ? '#b8fff6' : nextId === 'jungle' ? '#f0ddb0' : '#f4efe6';
+        const trimMat = this._themeMat((g, s) => {
+          g.fillStyle = trimHex;
+          g.fillRect(0, 0, s, s);
+          g.strokeStyle = 'rgba(60,40,20,0.28)';
+          g.lineWidth = 10;
+          g.strokeRect(8, 8, s - 16, s - 16);
+        }, 0xffffff, 1);
         this._floor(floorMat);
         this._perimeter(wallMat, wallMat);
-        this._buildStronghold(rng, nextId, wallMat, floorMat);
+        this._buildStronghold(rng, nextId, wallMat, floorMat, trimMat);
         this._scatterSpawns();
         return true;
       }
@@ -10930,6 +11069,158 @@
         movers: world._movers.length,
       };
     }
+
+    function nbaLint() {
+      const solids = [];
+      for (const b of physics.boxes) {
+        const w = b.maxX - b.minX;
+        const d = b.maxZ - b.minZ;
+        const h = b.maxY - b.minY;
+        if (w > 90 || d > 90 || h > 20) continue;
+        const cx = (b.minX + b.maxX) * 0.5;
+        const cz = (b.minZ + b.maxZ) * 0.5;
+        if (Math.abs(cx) > 48.6 || Math.abs(cz) > 48.6) continue;
+        solids.push(b);
+      }
+      const counts = { penetrate: 0, zfight: 0, floating: 0, buried: 0, rampJoin: 0, door: 0, prop: 0, pillar: 0, stair: 0 };
+      const overlapAmount = (a, b) => {
+        const x = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+        const y = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+        const z = Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ);
+        if (x <= 0.04 || y <= 0.04 || z <= 0.04) return 0;
+        return Math.min(x, y, z);
+      };
+      for (let i = 0; i < solids.length; i++) {
+        for (let j = i + 1; j < solids.length; j++) {
+          if (overlapAmount(solids[i], solids[j]) > 0.15) counts.penetrate++;
+        }
+      }
+      const xzOverlap = (a, b) => {
+        const x = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+        const z = Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ);
+        if (x <= 0 || z <= 0) return 0;
+        return x * z;
+      };
+      for (let i = 0; i < solids.length; i++) {
+        for (let j = i + 1; j < solids.length; j++) {
+          const a = solids[i];
+          const b = solids[j];
+          if (Math.abs(a.maxY - b.maxY) < 0.03 && xzOverlap(a, b) > 0.35) counts.zfight++;
+        }
+      }
+      for (const b of solids) {
+        if (b.minY < -0.03 && b.maxY > 0.2) counts.buried++;
+        if (b.minY <= 0.05) continue;
+        let supported = false;
+        let nearest = 99;
+        for (const o of solids) {
+          if (o === b) continue;
+          if (xzOverlap(b, o) < 0.12) continue;
+          const gap = b.minY - o.maxY;
+          if (gap >= -0.04 && gap < nearest) nearest = gap;
+          if (gap >= -0.04 && gap <= 0.04) supported = true;
+        }
+        for (const r of physics.ramps) {
+          const x = Math.min(b.maxX, r.maxX) - Math.max(b.minX, r.minX);
+          const z = Math.min(b.maxZ, r.maxZ) - Math.max(b.minZ, r.minZ);
+          if (x > 0.2 && z > 0.2 && Math.abs(b.minY - r.topY) <= 0.08) supported = true;
+        }
+        if (!supported && nearest > 0.05 && nearest < 2.5) counts.floating++;
+      }
+      const distToTop = (x, z, y, b) => {
+        if (Math.abs(b.maxY - y) > 0.15) return 99;
+        const dx = x < b.minX ? b.minX - x : x > b.maxX ? x - b.maxX : 0;
+        const dz = z < b.minZ ? b.minZ - z : z > b.maxZ ? z - b.maxZ : 0;
+        return Math.hypot(dx, dz);
+      };
+      for (const r of physics.ramps) {
+        const x = r.slopeDir === '+x' ? r.maxX : r.slopeDir === '-x' ? r.minX : null;
+        const z = r.slopeDir === '+z' ? r.maxZ : r.slopeDir === '-z' ? r.minZ : null;
+        let joined = false;
+        for (let i = 0; i <= 4 && !joined; i++) {
+          const px = x == null ? r.minX + (r.maxX - r.minX) * (i / 4) : x;
+          const pz = z == null ? r.minZ + (r.maxZ - r.minZ) * (i / 4) : z;
+          for (const b of solids) {
+            if (distToTop(px, pz, r.topY, b) <= 0.3) joined = true;
+          }
+          if (joined) break;
+          for (const o of physics.ramps) {
+            if (o === r || Math.abs(o.topY - r.topY) > 0.12) continue;
+            const ox = o.slopeDir === '+x' ? o.maxX : o.slopeDir === '-x' ? o.minX : null;
+            const oz = o.slopeDir === '+z' ? o.maxZ : o.slopeDir === '-z' ? o.minZ : null;
+            const qx = ox == null ? o.minX + (o.maxX - o.minX) * 0.5 : ox;
+            const qz = oz == null ? o.minZ + (o.maxZ - o.minZ) * 0.5 : oz;
+            if (Math.hypot(px - qx, pz - qz) <= 0.3) joined = true;
+          }
+        }
+        if (!joined) counts.rampJoin++;
+      }
+      for (const open of world._openings || []) {
+        const samples = [[0.5, 0.5], [0.5, 0.2], [0.2, 0.5]];
+        for (const [tx, tz] of samples) {
+          const x = open.x0 + (open.x1 - open.x0) * tx;
+          const z = open.z0 + (open.z1 - open.z0) * tz;
+          if (!physics.hasHeadroom(x, 0.15, z, 0.34, 1.7, true)) counts.door++;
+        }
+      }
+      for (const p of solids) {
+        if (p.kind !== 'prop') continue;
+        for (const o of solids) {
+          if (o === p || o.kind === 'prop') continue;
+          if (overlapAmount(p, o) > 0.08) counts.prop++;
+        }
+      }
+      for (const m of world._movers) {
+        const minX = m.ox - (m.axis === 'x' ? m.amp : 0) - m.hw;
+        const maxX = m.ox + (m.axis === 'x' ? m.amp : 0) + m.hw;
+        const minZ = m.oz - (m.axis === 'z' ? m.amp : 0) - m.hd;
+        const maxZ = m.oz + (m.axis === 'z' ? m.amp : 0) + m.hd;
+        const sweep = { minX, maxX, minY: m.box.minY, maxY: m.box.maxY, minZ, maxZ };
+        for (const b of solids) {
+          if (b.dynamic) continue;
+          if (b.maxY < 0.4) continue;
+          if (overlapAmount(sweep, b) > 0.12) counts.pillar++;
+        }
+      }
+      const runs = new Map();
+      for (const b of solids) {
+        if (b.kind !== 'stair') continue;
+        let list = runs.get(b.stairRun);
+        if (!list) { list = []; runs.set(b.stairRun, list); }
+        list.push(b);
+      }
+      for (const list of runs.values()) {
+        list.sort((a, b) => a.stairIndex - b.stairIndex);
+        for (let i = 1; i < list.length; i++) {
+          const a = list[i - 1];
+          const b = list[i];
+          const rise = b.maxY - a.maxY;
+          if (Math.abs(rise - 0.4) > 0.06) counts.stair++;
+          const alongX = Math.abs((a.minX + a.maxX) - (b.minX + b.maxX)) > Math.abs((a.minZ + a.maxZ) - (b.minZ + b.maxZ));
+          const gap = alongX ? b.minX - a.maxX : b.minZ - a.maxZ;
+          if (gap > 0.08 || gap < -0.12) counts.stair++;
+          const cross = alongX
+            ? Math.abs((a.minZ + a.maxZ) * 0.5 - (b.minZ + b.maxZ) * 0.5)
+            : Math.abs((a.minX + a.maxX) * 0.5 - (b.minX + b.maxX) * 0.5);
+          if (cross > 0.08) counts.stair++;
+        }
+      }
+      counts.total = counts.penetrate + counts.zfight + counts.floating + counts.buried + counts.rampJoin + counts.door + counts.prop + counts.pillar + counts.stair;
+      return counts;
+    }
+
+    window.__nbaLint = () => nbaLint();
+
+    window.__nbaJoin = (kind) => {
+      const list = physics.boxes.filter((b) => b.kind === kind);
+      const b = list[Math.min(2, list.length - 1)] || list[0];
+      if (!b) return null;
+      return {
+        x: (b.minX + b.maxX) * 0.5,
+        y: b.maxY,
+        z: (b.minZ + b.maxZ) * 0.5,
+      };
+    };
 
     window.__nbaLoadMap = (id, seed) => {
       world.loadMap(id, seed | 0 || 1);
