@@ -238,6 +238,11 @@
       "file": "nextbot_jocko_willink.mp3"
     },
     {
+      "id": "nextbot_john_cena.mp3",
+      "name": "Nextbot John Cena",
+      "file": "nextbot_john_cena.mp3"
+    },
+    {
       "id": "nextbot_john_pork.mp3",
       "name": "Nextbot John Pork",
       "file": "nextbot_john_pork.mp3"
@@ -273,6 +278,11 @@
       "file": "nextbot_private_property_guy.mp3"
     },
     {
+      "id": "nextbot_quandale_dingle.mp3",
+      "name": "Nextbot Quandale Dingle",
+      "file": "nextbot_quandale_dingle.mp3"
+    },
+    {
       "id": "nextbot_rabbit.mp3",
       "name": "Nextbot Rabbit",
       "file": "nextbot_rabbit.mp3"
@@ -303,6 +313,16 @@
       "file": "nextbot_sad_chud_elephant.mp3"
     },
     {
+      "id": "nextbot_saul_goodman.mp3",
+      "name": "Nextbot Saul Goodman",
+      "file": "nextbot_saul_goodman.mp3"
+    },
+    {
+      "id": "nextbot_shrek.mp3",
+      "name": "Nextbot Shrek",
+      "file": "nextbot_shrek.mp3"
+    },
+    {
       "id": "nextbot_social_credit_scream.mp3",
       "name": "Nextbot Social Credit Scream",
       "file": "nextbot_social_credit_scream.mp3"
@@ -311,6 +331,11 @@
       "id": "nextbot_spongebob.mp3",
       "name": "Nextbot Spongebob",
       "file": "nextbot_spongebob.mp3"
+    },
+    {
+      "id": "nextbot_stone_cold.mp3",
+      "name": "Nextbot Stone Cold",
+      "file": "nextbot_stone_cold.mp3"
     },
     {
       "id": "nextbot_tiger.mp3",
@@ -328,9 +353,24 @@
       "file": "nextbot_trump_grillz.mp3"
     },
     {
+      "id": "nextbot_tung_tung_sahur.mp3",
+      "name": "Nextbot Tung Tung Sahur",
+      "file": "nextbot_tung_tung_sahur.mp3"
+    },
+    {
       "id": "nextbot_uncle_rob_trucker.mp3",
       "name": "Nextbot Uncle Rob Trucker",
       "file": "nextbot_uncle_rob_trucker.mp3"
+    },
+    {
+      "id": "nextbot_undertaker.mp3",
+      "name": "Nextbot Undertaker",
+      "file": "nextbot_undertaker.mp3"
+    },
+    {
+      "id": "nextbot_walter_white.mp3",
+      "name": "Nextbot Walter White",
+      "file": "nextbot_walter_white.mp3"
     }
   ]
 }
