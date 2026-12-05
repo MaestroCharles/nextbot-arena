@@ -453,6 +453,39 @@
 
     .diff-note[hidden] { display: none; }
 
+    .map-picker {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      width: min(340px, 100%);
+    }
+
+    .map-btn {
+      flex: 1 1 46%;
+      padding: 7px 6px;
+      border-radius: 1px;
+      border: 1px solid rgba(168, 156, 138, 0.26);
+      border-left: 3px solid rgba(168, 156, 138, 0.45);
+      background: rgba(12, 12, 15, 0.82);
+      color: #a89f92;
+      font-family: var(--font-title);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .map-btn.is-on {
+      border-color: rgba(185, 28, 28, 0.78);
+      border-left-color: #dc2626;
+      background: rgba(74, 12, 15, 0.78);
+      color: #f0e8dc;
+    }
+
+    .map-btn:disabled { opacity: 0.45; cursor: default; }
+
     /* 5-Second Spawn Countdown Strip */
     #countdown-badge {
       position: fixed;
@@ -1927,6 +1960,20 @@
       <button class="diff-btn" type="button" data-diff="freaky" aria-pressed="false">Freaky Mode</button>
     </div>
     <p class="diff-note" id="diff-note" hidden>Host picks difficulty</p>
+    <div class="map-picker" id="map-picker" role="group" aria-label="Map">
+      <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
+      <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
+      <button class="map-btn" type="button" data-map="maze" aria-pressed="false">Maze</button>
+      <button class="map-btn" type="button" data-map="city" aria-pressed="false">Abandoned City</button>
+      <button class="map-btn" type="button" data-map="cemetery" aria-pressed="false">Cemetery</button>
+      <button class="map-btn" type="button" data-map="hospital" aria-pressed="false">Hospital</button>
+      <button class="map-btn" type="button" data-map="desert" aria-pressed="false">Desert</button>
+      <button class="map-btn" type="button" data-map="jungle" aria-pressed="false">Jungle</button>
+      <button class="map-btn" type="button" data-map="grass" aria-pressed="false">Rocky Grasslands</button>
+      <button class="map-btn" type="button" data-map="void" aria-pressed="false">The Void</button>
+      <button class="map-btn" type="button" data-map="shifting" aria-pressed="false">Shifting Halls</button>
+    </div>
+    <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
   </div>
 
@@ -2115,6 +2162,14 @@
       const savedDifficulty = NBA_STORAGE.get('difficulty', 'chiller');
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
+
+    const MAP_IDS = ['castle', 'maze', 'city', 'cemetery', 'hospital', 'desert', 'jungle', 'grass', 'void', 'shifting'];
+    let mapChoice = 'random';
+    {
+      const savedMap = NBA_STORAGE.get('map', 'random');
+      if (savedMap === 'random' || MAP_IDS.includes(savedMap)) mapChoice = savedMap;
+    }
+    let activeRoundMap = { id: 'castle', seed: 1 };
 
     // =========================================================================
     // 2. PROCEDURAL CANVAS2D TEXTURE GENERATOR
@@ -2948,19 +3003,28 @@
         this.worldMeshes = [];
       }
 
-      addBox(cx, cy, cz, w, h, d, mesh = null) {
+      addBox(cx, cy, cz, w, h, d, mesh = null, dynamic = false) {
         const hw = Math.max(0.01, Math.abs(w) * 0.5);
         const hh = Math.max(0.01, Math.abs(h) * 0.5);
         const hd = Math.max(0.01, Math.abs(d) * 0.5);
-        this.boxes.push({
+        const box = {
           minX: cx - hw,
           maxX: cx + hw,
           minY: cy - hh,
           maxY: cy + hh,
           minZ: cz - hd,
           maxZ: cz + hd,
-        });
+          dynamic: Boolean(dynamic),
+        };
+        this.boxes.push(box);
         if (mesh) this.worldMeshes.push(mesh);
+        return box;
+      }
+
+      clear() {
+        this.boxes = [];
+        this.ramps = [];
+        this.worldMeshes = [];
       }
 
       addRamp(minX, maxX, minZ, maxZ, baseY, topY, slopeDir, mesh = null) {
@@ -3007,11 +3071,12 @@
         return bestY;
       }
 
-      hasHeadroom(x, y, z, radius, height) {
+      hasHeadroom(x, y, z, radius, height, ignoreDynamic = false) {
         const eps = 0.02;
         const rEff = Math.max(0.05, radius - eps);
         const rSq = rEff * rEff;
         for (const b of this.boxes) {
+          if (ignoreDynamic && b.dynamic) continue;
           if (y + height - eps > b.minY && y + eps < b.maxY) {
             const closestX = THREE.MathUtils.clamp(x, b.minX, b.maxX);
             const closestZ = THREE.MathUtils.clamp(z, b.minZ, b.maxZ);
@@ -3122,6 +3187,7 @@
     scene.fog = new THREE.FogExp2(0x12171f, 0.021);
 
     const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 320);
+    let skyDomeMesh = null;
 
     // Grim overcast horror sky dome gradient
     {
@@ -3138,11 +3204,11 @@
       ctx.fillRect(0, 0, 16, 256);
       const skyTex = new THREE.CanvasTexture(skyCanvas);
       skyTex.colorSpace = THREE.SRGBColorSpace;
-      const skyDome = new THREE.Mesh(
+      skyDomeMesh = new THREE.Mesh(
         new THREE.SphereGeometry(260, 24, 16),
         new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
       );
-      scene.add(skyDome);
+      scene.add(skyDomeMesh);
     }
 
     // Grim moonlit horror lighting rig (shadow frustum tracks player across 100x100m arena)
@@ -3199,6 +3265,21 @@
         this._blackoutBg = new THREE.Color(0x020204);
         this._normalFog = new THREE.Color(0x12171f);
         this._blackoutFog = new THREE.Color(0x030406);
+        this._spawned = [];
+        this._dynGeos = [];
+        this._themeMats = [];
+        this._themeTex = [];
+        this._movers = [];
+        this.mapId = 'castle';
+        this.mapSeed = 1;
+        this.mapName = 'Haunted Castle';
+        this._light = {
+          hemiSky: 0x435873, hemiGround: 0x1e1a15, hemi: 0.52,
+          sun: 0xa6bdd6, sunI: 1.04,
+          bounce: 0x39495e, bounceI: 0.24,
+          fog: 0x12171f, bg: 0x0d1117, fogDensity: 0.021,
+          sky: 0xffffff, lantern: 0xff8a24, wall: 0xff9b42,
+        };
 
         const floorTex = ProceduralTextures.createBackroomsCarpet(512);
         floorTex.repeat.set(20, 20);
@@ -3236,6 +3317,8 @@
         mesh.castShadow = castShadow;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
+        this._spawned.push(mesh);
+        this._dynGeos.push(mesh.geometry);
         if (collide) {
           this.physics.addBox(cx, baseY + h * 0.5, cz, w, h, d, mesh);
         }
@@ -3248,6 +3331,8 @@
         const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.08, d + 0.12), this.mats.gold);
         trim.position.set(cx, topY - 0.05, cz);
         this.scene.add(trim);
+        this._spawned.push(trim);
+        this._dynGeos.push(trim.geometry);
         return slab;
       }
 
@@ -3300,6 +3385,8 @@
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
+        this._spawned.push(mesh);
+        this._dynGeos.push(mesh.geometry);
 
         this.physics.addRamp(minX, maxX, minZ, maxZ, baseY, topY, slopeDir, mesh);
         return mesh;
@@ -3358,6 +3445,7 @@
         group.add(halo);
 
         this.scene.add(group);
+        this._spawned.push(group);
         this.wallLanterns.push({
           lightPos: new THREE.Vector3(wallX + lx + nx * 0.45, y - 0.1, wallZ + lz + nz * 0.45),
           halo,
@@ -3372,6 +3460,8 @@
         floor.position.set(0, -0.5, 0);
         floor.receiveShadow = true;
         this.scene.add(floor);
+        this._spawned.push(floor);
+        this._dynGeos.push(floor.geometry);
         this.physics.addBox(0, -0.5, 0, 100, 1.0, 100, floor);
 
         // Perimeter Courtyard Walls & Pilasters (100x100m bounds at +/-50, tall enough to prevent climbing/jumping over)
@@ -3542,7 +3632,7 @@
 
       _buildPowerUpSpawns() {
         // Curated valid ground & elevated ledge spawn points across the 100x100m sanctuary
-        this.powerUpSpawns = [
+        const pts = [
           // Open flat center & inner quadrants
           new THREE.Vector3(0, 0, 0),
           new THREE.Vector3(-9.0, 0, 5.0),
@@ -3573,17 +3663,444 @@
           new THREE.Vector3(0, 7.6, -26.0),
           new THREE.Vector3(0, 5.2, -16.5),
         ];
+        this.powerUpSpawns.length = 0;
+        for (const p of pts) this.powerUpSpawns.push(p);
       }
 
-      update(elapsed, dt, playerPos = null, blackoutFactor = 0) {
+      _rng(seed) {
+        let a = seed | 0 || 1;
+        return () => {
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      _paintTex(draw) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        draw(canvas.getContext('2d'), 256);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        this._themeTex.push(tex);
+        return tex;
+      }
+
+      _themeMat(draw, color, repeat = 4) {
+        const tex = this._paintTex(draw);
+        tex.repeat.set(repeat, repeat);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, color, roughness: 0.86, metalness: 0.04 });
+        this._themeMats.push(mat);
+        return mat;
+      }
+
+      _applyLook(look) {
+        this._light = look;
+        this._normalBg.setHex(look.bg);
+        this._normalFog.setHex(look.fog);
+        scene.background.copy(this._normalBg);
+        scene.fog.color.copy(this._normalFog);
+        scene.fog.density = look.fogDensity;
+        if (skyDomeMesh) skyDomeMesh.material.color.setHex(look.sky);
+        this.mats.lanternGlass.color.setHex(look.lantern);
+        this.mats.lanternGlass.emissive.setHex(look.lantern);
+        for (const pl of this.wallLightPool) pl.color.setHex(look.wall);
+      }
+
+      _castleLook() {
+        return {
+          hemiSky: 0x435873, hemiGround: 0x1e1a15, hemi: 0.52,
+          sun: 0xa6bdd6, sunI: 1.04,
+          bounce: 0x39495e, bounceI: 0.24,
+          fog: 0x12171f, bg: 0x0d1117, fogDensity: 0.021,
+          sky: 0xffffff, lantern: 0xff8a24, wall: 0xff9b42,
+        };
+      }
+
+      _clearBuilt() {
+        for (const obj of this._spawned) this.scene.remove(obj);
+        for (const geo of this._dynGeos) geo.dispose();
+        for (const tex of this._themeTex) tex.dispose();
+        for (const mat of this._themeMats) mat.dispose();
+        this._spawned = [];
+        this._dynGeos = [];
+        this._themeTex = [];
+        this._themeMats = [];
+        this._movers = [];
+        this.wallLanterns = [];
+        this.physics.clear();
+      }
+
+      _keepout(x, z) {
+        const sx = x - 0;
+        const sz = z - 10;
+        if (sx * sx + sz * sz < 12 * 12) return true;
+        if (Math.abs(x) > 38 && Math.abs(z) > 38) return true;
+        return false;
+      }
+
+      _perimeter(wallMat, trimMat) {
+        const wallH = 18.0;
+        const pilasterH = 19.2;
+        this._addBox(0, 0, -50.5, 102, wallH, 1.0, wallMat, true, false);
+        this._addBox(0, 0, 50.5, 102, wallH, 1.0, wallMat, true, false);
+        this._addBox(-50.5, 0, 0, 1.0, wallH, 102, wallMat, true, false);
+        this._addBox(50.5, 0, 0, 1.0, wallH, 102, wallMat, true, false);
+        for (let i = -45; i <= 45; i += 10) {
+          this._addBox(i, 0, -49.7, 1.4, pilasterH, 1.4, trimMat, true, false);
+          this._addBox(i, 0, 49.7, 1.4, pilasterH, 1.4, trimMat, true, false);
+          this._addBox(-49.7, 0, i, 1.4, pilasterH, 1.4, trimMat, true, false);
+          this._addBox(49.7, 0, i, 1.4, pilasterH, 1.4, trimMat, true, false);
+        }
+        for (const offset of [-30, 0, 30]) {
+          this._addWallLantern(offset, 5.4, -50.0, 0, 1);
+          this._addWallLantern(offset, 5.4, 50.0, 0, -1);
+          this._addWallLantern(-50.0, 5.4, offset, 1, 0);
+          this._addWallLantern(50.0, 5.4, offset, -1, 0);
+        }
+      }
+
+      _floor(mat) {
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(100, 1.0, 100), mat);
+        floor.position.set(0, -0.5, 0);
+        floor.receiveShadow = true;
+        this.scene.add(floor);
+        this._spawned.push(floor);
+        this._dynGeos.push(floor.geometry);
+        this.physics.addBox(0, -0.5, 0, 100, 1.0, 100, floor);
+      }
+
+      _scatterSpawns() {
+        const seeds = [
+          [0, 14], [-18, 22], [20, 20], [-22, -8], [16, -18], [0, -28],
+          [28, 4], [-30, 6], [8, 32], [-6, -34], [34, -26], [-34, 28],
+        ];
+        this.powerUpSpawns.length = 0;
+        for (const [x, z] of seeds) {
+          if (this._keepout(x, z)) continue;
+          const gy = this.physics.getGroundHeightBelow(x, z, 12, 0.4);
+          if (gy < -0.2 || gy > 5.5) continue;
+          if (!this.physics.hasHeadroom(x, gy + 0.12, z, 0.45, 1.7, true)) continue;
+          this.powerUpSpawns.push(new THREE.Vector3(x, gy + 0.02, z));
+        }
+        if (!this.powerUpSpawns.length) this.powerUpSpawns.push(new THREE.Vector3(0, 0.05, 14));
+      }
+
+      _buildMaze(rng, wallMat) {
+        const n = 7;
+        const cell = 8.2;
+        const ox = (n - 1) * cell * 0.5;
+        const links = new Set();
+        const seen = new Set();
+        const stack = [[0, 0]];
+        seen.add('0,0');
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        while (stack.length) {
+          const [x, y] = stack[stack.length - 1];
+          const opts = dirs.filter(([dx, dy]) => {
+            const nx = x + dx;
+            const ny = y + dy;
+            return nx >= 0 && ny >= 0 && nx < n && ny < n && !seen.has(`${nx},${ny}`);
+          });
+          if (!opts.length) { stack.pop(); continue; }
+          const [dx, dy] = opts[(rng() * opts.length) | 0];
+          const nx = x + dx;
+          const ny = y + dy;
+          links.add(x < nx || y < ny ? `${x},${y},${nx},${ny}` : `${nx},${ny},${x},${y}`);
+          seen.add(`${nx},${ny}`);
+          stack.push([nx, ny]);
+        }
+        for (let i = 0; i < n * 3; i++) {
+          const x = (rng() * (n - 1)) | 0;
+          const y = (rng() * n) | 0;
+          const vert = rng() < 0.5;
+          const a = vert ? `${x},${y},${x + 1},${y}` : `${x},${y},${x},${y + 1}`;
+          links.add(a);
+        }
+        const key = (x, y, nx, ny) => (x < nx || (x === nx && y < ny)) ? `${x},${y},${nx},${ny}` : `${nx},${ny},${x},${y}`;
+        const open = (x, y, nx, ny) => links.has(key(x, y, nx, ny));
+        for (let x = 0; x < n; x++) {
+          for (let y = 0; y < n; y++) {
+            const cx = x * cell - ox;
+            const cz = y * cell - ox;
+            if (x + 1 < n && !open(x, y, x + 1, y)) {
+              const wx = cx + cell * 0.5;
+              if (!this._keepout(wx, cz)) this._addBox(wx, 0, cz, 1.15, 3.1, cell * 0.92, wallMat);
+            }
+            if (y + 1 < n && !open(x, y, x, y + 1)) {
+              const wz = cz + cell * 0.5;
+              if (!this._keepout(cx, wz)) this._addBox(cx, 0, wz, cell * 0.92, 3.1, 1.15, wallMat);
+            }
+          }
+        }
+      }
+
+      _buildCity(rng, wallMat) {
+        for (let i = -2; i <= 2; i++) {
+          for (let j = -2; j <= 2; j++) {
+            const x = i * 16;
+            const z = j * 16;
+            if (this._keepout(x, z) || Math.abs(x) > 34 || Math.abs(z) > 34) continue;
+            const h = 3.2 + ((i * 3 + j + (rng() * 3 | 0)) & 3) * 1.15;
+            this._addBox(x, 0, z, 8.2, h, 8.2, wallMat);
+            this._addWedgeRamp(x - 4.1 - 6.5, x - 4.1, z - 1.5, z + 1.5, 0, Math.min(h, 4.2), '+x', wallMat);
+          }
+        }
+      }
+
+      _buildCemetery(rng, stoneMat, groundTrim) {
+        for (let x = -30; x <= 30; x += 5.6) {
+          for (let z = -30; z <= 30; z += 5.6) {
+            const jx = x + (rng() - 0.5) * 0.8;
+            const jz = z + (rng() - 0.5) * 0.8;
+            if (this._keepout(jx, jz)) continue;
+            if (rng() < 0.18) continue;
+            this._addBox(jx, 0, jz, 1.5, 1.15, 0.7, stoneMat);
+          }
+        }
+        this._addBox(0, 0, -30, 8, 2.3, 6, stoneMat);
+        this._addWedgeRamp(-2.2, 2.2, -24.2, -18.5, 0, 2.3, '-z', groundTrim);
+      }
+
+      _buildHospital(wallMat, accent) {
+        const rooms = [
+          [-16, -32], [0, -34], [16, -32],
+          [-16, -18], [16, -18],
+        ];
+        for (const [x, z] of rooms) {
+          this._addBox(x, 0, z - 3.6, 9.2, 3.6, 0.7, wallMat);
+          this._addBox(x, 0, z + 3.6, 9.2, 3.6, 0.7, wallMat);
+          this._addBox(x - 4.4, 0, z, 0.7, 3.6, 7.2, wallMat);
+          this._addBox(x + 4.4, 0, z - 1.6, 0.7, 3.6, 3.6, wallMat);
+          this._addBox(x + 4.4, 0, z + 1.8, 0.7, 3.6, 2.4, wallMat);
+          this._addBox(x, 3.5, z, 1.4, 0.9, 0.28, accent, false, false);
+          this._addBox(x, 3.7, z, 0.28, 0.5, 0.28, accent, false, false);
+        }
+      }
+
+      _buildDesert(rng, sandMat) {
+        const spots = [[-24, -8], [22, 22], [-18, 26], [26, -22], [0, -30], [-30, 8]];
+        for (const [x, z] of spots) {
+          if (this._keepout(x, z)) continue;
+          const h = 1.6 + rng() * 1.4;
+          const len = 8 + rng() * 3;
+          const alongX = rng() < 0.5;
+          if (alongX) this._addWedgeRamp(x - len * 0.5, x + len * 0.5, z - 2.4, z + 2.4, 0, h, rng() < 0.5 ? '+x' : '-x', sandMat);
+          else this._addWedgeRamp(x - 2.4, x + 2.4, z - len * 0.5, z + len * 0.5, 0, h, rng() < 0.5 ? '+z' : '-z', sandMat);
+          if (rng() < 0.5) this._addBox(x + 3, 0, z + 3, 1.4, 1.8 + rng(), 1.1, sandMat);
+        }
+      }
+
+      _buildJungle(rng, trunk, leaf) {
+        const trees = [];
+        let guard = 0;
+        while (trees.length < 16 && guard < 80) {
+          guard++;
+          const x = (rng() * 64 - 32);
+          const z = (rng() * 64 - 32);
+          if (this._keepout(x, z)) continue;
+          if (trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 36)) continue;
+          trees.push({ x, z });
+          this._addBox(x, 0, z, 1.25, 4.8 + rng() * 1.6, 1.25, trunk);
+        }
+        const pads = trees.slice(0, 3);
+        for (const t of pads) {
+          const h = 3.1;
+          this._addBox(t.x, h - 0.28, t.z, 5.4, 0.28, 5.4, leaf);
+          this._addWedgeRamp(t.x - 2.2, t.x + 2.2, t.z + 2.7, t.z + 8.2, 0, h, '-z', leaf);
+        }
+      }
+
+      _buildGrass(rng, grass, rock) {
+        const hills = [[-22, 18], [24, 16], [-20, -22], [18, -26], [30, -4]];
+        for (const [x, z] of hills) {
+          const h = 1.8 + rng() * 1.3;
+          this._addWedgeRamp(x - 6, x, z - 3, z + 3, 0, h, '+x', grass);
+          this._addWedgeRamp(x, x + 6, z - 3, z + 3, 0, h, '-x', grass);
+          this._addBox(x + (rng() - 0.5) * 2, 0, z + 4, 2.1, 1.3 + rng() * 0.8, 1.6, rock);
+        }
+      }
+
+      _buildVoid(mat) {
+        this._addBox(-30, 0, -30, 2.2, 7.5, 2.2, mat);
+        this._addBox(30, 0, -28, 1.6, 9.0, 1.6, mat);
+        this._addBox(0, 0, -38, 1.4, 6.2, 1.4, mat);
+      }
+
+      _buildShifting(rng, mat) {
+        const rails = [
+          { x: -22, z: -18, axis: 'x' },
+          { x: 22, z: -18, axis: 'x' },
+          { x: -22, z: 26, axis: 'x' },
+          { x: 22, z: 26, axis: 'x' },
+          { x: 34, z: 0, axis: 'z' },
+          { x: -34, z: 4, axis: 'z' },
+        ];
+        rails.forEach((r, i) => {
+          const h = 3.4;
+          const mesh = this._addBox(r.x, 0, r.z, 2.3, h, 2.3, mat);
+          const box = this.physics.boxes[this.physics.boxes.length - 1];
+          box.dynamic = true;
+          this._movers.push({
+            mesh, box, axis: r.axis, amp: 5.5,
+            speed: 0.35 + (i % 3) * 0.08,
+            phase: rng() * Math.PI * 2,
+            ox: r.x, oz: r.z, oy: mesh.position.y,
+            hw: 1.15, hd: 1.15,
+          });
+        });
+      }
+
+      _layoutMovers(t) {
+        for (const m of this._movers) {
+          const shift = Math.sin(t * m.speed + m.phase) * m.amp;
+          const x = m.ox + (m.axis === 'x' ? shift : 0);
+          const z = m.oz + (m.axis === 'z' ? shift : 0);
+          m.mesh.position.set(x, m.oy, z);
+          m.box.minX = x - m.hw;
+          m.box.maxX = x + m.hw;
+          m.box.minZ = z - m.hd;
+          m.box.maxZ = z + m.hd;
+        }
+      }
+
+      nudgeOut(pos, vel, radius, height) {
+        if (!this._movers.length) return;
+        for (let iter = 0; iter < 2; iter++) {
+          for (const m of this._movers) {
+            const b = m.box;
+            if (pos.y + height <= b.minY + 0.02 || pos.y >= b.maxY - 0.02) continue;
+            let dx = pos.x - THREE.MathUtils.clamp(pos.x, b.minX, b.maxX);
+            let dz = pos.z - THREE.MathUtils.clamp(pos.z, b.minZ, b.maxZ);
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= radius * radius) continue;
+            if (d2 < 1e-8) { dx = 1; dz = 0; }
+            const dist = Math.sqrt(dx * dx + dz * dz) || 0.0001;
+            const push = radius - Math.sqrt(d2) + 0.03;
+            pos.x += (dx / dist) * push;
+            pos.z += (dz / dist) * push;
+            if (vel) {
+              const vn = vel.x * (dx / dist) + vel.z * (dz / dist);
+              if (vn < 0) {
+                vel.x -= (dx / dist) * vn;
+                vel.z -= (dz / dist) * vn;
+              }
+            }
+          }
+        }
+      }
+
+      loadMap(id, seed = 1) {
+        const known = ['castle', 'maze', 'city', 'cemetery', 'hospital', 'desert', 'jungle', 'grass', 'void', 'shifting'];
+        const nextId = known.includes(id) ? id : 'castle';
+        const nextSeed = nextId === 'castle' ? 1 : (seed | 0 || 1);
+        if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
+        const names = {
+          castle: 'Haunted Castle',
+          maze: 'Maze',
+          city: 'Abandoned City',
+          cemetery: 'Cemetery',
+          hospital: 'Hospital',
+          desert: 'Desert',
+          jungle: 'Jungle',
+          grass: 'Rocky Grasslands',
+          void: 'The Void',
+          shifting: 'Shifting Halls',
+        };
+        if (this._spawned.length) this._clearBuilt();
+        this.mapId = nextId;
+        this.mapSeed = nextSeed;
+        this.mapName = names[nextId];
+        if (nextId === 'castle') {
+          this._applyLook(this._castleLook());
+          this._buildEnvironment();
+          this._buildPowerUpSpawns();
+          return true;
+        }
+        const rng = this._rng(nextSeed);
+        const themes = {
+          maze: { bg: 0x07140c, fog: 0x12301c, sky: 0x3d8f4a, hemiSky: 0x8fd18a, hemiGround: 0x1a2a14, hemi: 0.72, sun: 0xd6f5a8, sunI: 1.15, bounce: 0x2f6b3a, bounceI: 0.32, fogDensity: 0.018, lantern: 0x9be56a, wall: 0xb6f07a, floor: '#1f6b32', wallC: '#0e3d22' },
+          city: { bg: 0x1a120c, fog: 0x3a2a22, sky: 0xe39a55, hemiSky: 0xf0b27a, hemiGround: 0x2a2118, hemi: 0.62, sun: 0xffc48a, sunI: 1.25, bounce: 0x8a5a3a, bounceI: 0.28, fogDensity: 0.016, lantern: 0xffb060, wall: 0xffc080, floor: '#6a625c', wallC: '#8d949e' },
+          cemetery: { bg: 0x10140f, fog: 0x1c2820, sky: 0x6d8a78, hemiSky: 0xa8c4b0, hemiGround: 0x1a2218, hemi: 0.48, sun: 0xc5d6c8, sunI: 0.72, bounce: 0x3d5a48, bounceI: 0.2, fogDensity: 0.028, lantern: 0xc6e2c0, wall: 0xd5e6cf, floor: '#3e4a38', wallC: '#8a8f86' },
+          hospital: { bg: 0xe7f2f4, fog: 0xd5e6ea, sky: 0xf4fbff, hemiSky: 0xf7fffe, hemiGround: 0xb7d4cf, hemi: 0.95, sun: 0xffffff, sunI: 1.35, bounce: 0x9fd8ea, bounceI: 0.4, fogDensity: 0.012, lantern: 0xd6fff2, wall: 0xf2fffb, floor: '#d5e4e2', wallC: '#e7f6f2' },
+          desert: { bg: 0xe8c27a, fog: 0xf0d7a0, sky: 0xffd27a, hemiSky: 0xffe0a8, hemiGround: 0xc48a4a, hemi: 0.85, sun: 0xfff1c2, sunI: 1.5, bounce: 0xe09a4a, bounceI: 0.35, fogDensity: 0.012, lantern: 0xffcc77, wall: 0xffd59a, floor: '#e2b15a', wallC: '#c4843a' },
+          jungle: { bg: 0x083018, fog: 0x146034, sky: 0x4ecf6a, hemiSky: 0xb6f5a0, hemiGround: 0x1c4a22, hemi: 0.8, sun: 0xfff2b0, sunI: 1.3, bounce: 0x2f8a44, bounceI: 0.34, fogDensity: 0.02, lantern: 0xc6ff7a, wall: 0xd8ff9a, floor: '#1f8a3a', wallC: '#6a3a1c' },
+          grass: { bg: 0x8fbf4a, fog: 0xb7d96a, sky: 0xc6e86a, hemiSky: 0xe4f7a4, hemiGround: 0x6a8a32, hemi: 0.9, sun: 0xfff6c8, sunI: 1.35, bounce: 0x8aaa44, bounceI: 0.3, fogDensity: 0.012, lantern: 0xe8ffb0, wall: 0xf4ffd0, floor: '#7ec44a', wallC: '#8d8a84' },
+          void: { bg: 0x020208, fog: 0x12081c, sky: 0x2a0a3a, hemiSky: 0x6a3a88, hemiGround: 0x0a0610, hemi: 0.22, sun: 0xb388ff, sunI: 0.35, bounce: 0x401060, bounceI: 0.18, fogDensity: 0.016, lantern: 0xc080ff, wall: 0x9b6bff, floor: '#070710', wallC: '#3a2058' },
+          shifting: { bg: 0x070014, fog: 0x160028, sky: 0x3a0060, hemiSky: 0xff4fd8, hemiGround: 0x061018, hemi: 0.55, sun: 0x39fff2, sunI: 0.9, bounce: 0xff2bd6, bounceI: 0.45, fogDensity: 0.014, lantern: 0x5dfff6, wall: 0xff4ad8, floor: '#120018', wallC: '#12343a' },
+        };
+        const t = themes[nextId];
+        this._applyLook({
+          hemiSky: t.hemiSky, hemiGround: t.hemiGround, hemi: t.hemi,
+          sun: t.sun, sunI: t.sunI, bounce: t.bounce, bounceI: t.bounceI,
+          fog: t.fog, bg: t.bg, fogDensity: t.fogDensity,
+          sky: t.sky, lantern: t.lantern, wall: t.wall,
+        });
+        const floorMat = this._themeMat((g, s) => {
+          g.fillStyle = t.floor;
+          g.fillRect(0, 0, s, s);
+          g.strokeStyle = 'rgba(0,0,0,0.25)';
+          for (let i = 0; i < s; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke(); }
+          if (nextId === 'city') {
+            g.fillStyle = '#d8dee8';
+            for (let y = 8; y < s; y += 28) for (let x = 8; x < s; x += 22) g.fillRect(x, y, 10, 14);
+          } else if (nextId === 'hospital') {
+            g.strokeStyle = '#9fd0ea';
+            for (let i = 0; i < s; i += 32) { g.strokeRect(i, i, 32, 32); }
+          } else if (nextId === 'void') {
+            g.fillStyle = '#d7c4ff';
+            for (let i = 0; i < 40; i++) g.fillRect((rng() * s) | 0, (rng() * s) | 0, 2, 2);
+          } else if (nextId === 'shifting') {
+            g.strokeStyle = '#39fff2';
+            g.lineWidth = 6;
+            for (let i = -s; i < s * 2; i += 28) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke(); }
+          }
+        }, 0xffffff, nextId === 'hospital' ? 6 : 8);
+        const wallMat = this._themeMat((g, s) => {
+          g.fillStyle = t.wallC;
+          g.fillRect(0, 0, s, s);
+          g.fillStyle = 'rgba(255,255,255,0.08)';
+          for (let y = 0; y < s; y += 18) g.fillRect(0, y, s, 8);
+          if (nextId === 'jungle') {
+            g.fillStyle = '#3a2412';
+            g.fillRect(0, 0, s, s);
+            g.strokeStyle = '#6a4224';
+            for (let x = 4; x < s; x += 14) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 6, s); g.stroke(); }
+          }
+        }, 0xffffff, 3);
+        this._floor(floorMat);
+        this._perimeter(wallMat, wallMat);
+        if (nextId === 'maze') this._buildMaze(rng, wallMat);
+        else if (nextId === 'city') this._buildCity(rng, wallMat);
+        else if (nextId === 'cemetery') this._buildCemetery(rng, wallMat, floorMat);
+        else if (nextId === 'hospital') this._buildHospital(wallMat, floorMat);
+        else if (nextId === 'desert') this._buildDesert(rng, floorMat);
+        else if (nextId === 'jungle') this._buildJungle(rng, wallMat, floorMat);
+        else if (nextId === 'grass') this._buildGrass(rng, floorMat, wallMat);
+        else if (nextId === 'void') this._buildVoid(wallMat);
+        else if (nextId === 'shifting') this._buildShifting(rng, wallMat);
+        this._scatterSpawns();
+        return true;
+      }
+
+      update(elapsed, dt, playerPos = null, blackoutFactor = 0, motionT = 0) {
         const b = THREE.MathUtils.clamp(blackoutFactor, 0, 1);
         const lanternVis = Math.max(0, 1 - b * 1.15);
 
         // Apply Blackout darkness: kill moonlight/ambient/wall lanterns & pull fog tightly around player
-        hemiLight.intensity = THREE.MathUtils.lerp(0.52, 0.025, b);
-        sunLight.intensity = THREE.MathUtils.lerp(1.04, 0.03, b);
-        bounceLight.intensity = THREE.MathUtils.lerp(0.24, 0.0, b);
-        scene.fog.density = THREE.MathUtils.lerp(0.021, 0.145, b);
+        const look = this._light;
+        hemiLight.color.setHex(look.hemiSky);
+        hemiLight.groundColor.setHex(look.hemiGround);
+        hemiLight.intensity = THREE.MathUtils.lerp(look.hemi, 0.025, b);
+        sunLight.color.setHex(look.sun);
+        sunLight.intensity = THREE.MathUtils.lerp(look.sunI, 0.03, b);
+        bounceLight.color.setHex(look.bounce);
+        bounceLight.intensity = THREE.MathUtils.lerp(look.bounceI, 0.0, b);
+        scene.fog.density = THREE.MathUtils.lerp(look.fogDensity, 0.145, b);
+        if (this._movers.length) this._layoutMovers(motionT);
         scene.fog.color.lerpColors(this._normalFog, this._blackoutFog, b);
         scene.background.lerpColors(this._normalBg, this._blackoutBg, b);
         this.mats.lanternGlass.emissiveIntensity = 1.55 * lanternVis;
@@ -4981,9 +5498,87 @@
         this.nodeMap = new Map();
         this.adj = new Map();
         this.edgePenalties = new Map();
+        this.rebuild('castle');
+      }
+
+      rebuild(mode) {
+        this.nodes = [];
+        this.groundNodes = [];
+        this.nodeMap = new Map();
+        this.adj = new Map();
+        this.edgePenalties = new Map();
         this._buildGroundNavGrid();
-        this._buildParkourGraph();
+        if (mode === 'castle') this._buildParkourGraph();
+        else this._buildAutoParkour();
         this._stitchAutoDrops();
+      }
+
+      reachableStats(origin) {
+        if (!this.nodes.length) return { nodes: 0, reachable: 0 };
+        const start = this.findNearestNode(origin || new THREE.Vector3(0, 0.2, 10));
+        if (!start) return { nodes: this.nodes.length, reachable: 0 };
+        const seen = new Set([start.id]);
+        const q = [start.id];
+        while (q.length) {
+          const id = q.pop();
+          const edges = this.adj.get(id) || [];
+          for (const e of edges) {
+            if (seen.has(e.to)) continue;
+            seen.add(e.to);
+            q.push(e.to);
+          }
+        }
+        return { nodes: this.nodes.length, reachable: seen.size };
+      }
+
+      _buildAutoParkour() {
+        const step = 2.6;
+        const nodes = [];
+        for (let x = -46; x <= 46; x += step) {
+          for (let z = -46; z <= 46; z += step) {
+            const gy = this.physics.getGroundHeightBelow(x, z, 18, 0.32);
+            if (gy < 0.75) continue;
+            if (!this.physics.hasHeadroom(x, gy + 0.08, z, 0.34, 1.62, true)) continue;
+            const id = `p_${nodes.length}`;
+            nodes.push(this.addNode(id, x, gy, z, 'parkour'));
+          }
+        }
+        for (let i = 0; i < nodes.length; i++) {
+          const a = nodes[i];
+          for (let j = i + 1; j < nodes.length; j++) {
+            const b = nodes[j];
+            const dx = a.pos.x - b.pos.x;
+            const dz = a.pos.z - b.pos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 3.8 || dist < 0.2) continue;
+            const dy = b.pos.y - a.pos.y;
+            if (Math.abs(dy) <= 0.55 && this.hasWalkCorridor(a.pos, b.pos, 0.28)) {
+              this.addEdge(a.id, b.id, Math.abs(dy) > 0.16 ? 'ramp' : 'walk', true);
+            } else if (dy > 0.2 && dy <= 1.2 && dist < 3.2) {
+              this.addEdge(a.id, b.id, 'jump', true);
+            } else if (dy < -0.2 && dy >= -1.2 && dist < 3.2) {
+              this.addEdge(a.id, b.id, 'jump', true);
+            }
+          }
+          if (a.pos.y < 2.4) this._stitchToGround(a.id, 5.2, 3, 'walk', true);
+          else this._stitchToGround(a.id, 6.2, 2, 'jump', false);
+        }
+        for (const n of nodes) {
+          if (n.pos.y < 1.4) continue;
+          const candidates = [];
+          for (const gn of this.groundNodes) {
+            const d = Math.hypot(gn.pos.x - n.pos.x, gn.pos.z - n.pos.z);
+            if (d >= 1.8 && d <= 7.5) candidates.push({ gn, d });
+          }
+          candidates.sort((a, b) => a.d - b.d);
+          let added = 0;
+          for (const c of candidates) {
+            if (!this._isDropClear(n.pos, c.gn.pos)) continue;
+            this.addEdge(n.id, c.gn.id, 'drop', false, 0.9);
+            added++;
+            if (added >= 2) break;
+          }
+        }
       }
 
       addNode(id, x, y, z, layer = 'parkour') {
@@ -5023,7 +5618,7 @@
         }
         const gy = this.physics.getGroundHeightBelow(x, z, 0.56, 0.2);
         if (gy < -0.5 || gy > 0.56) return null;
-        if (!this.physics.hasHeadroom(x, gy + 0.06, z, radius, 1.72)) return null;
+        if (!this.physics.hasHeadroom(x, gy + 0.06, z, radius, 1.72, true)) return null;
         return gy;
       }
 
@@ -8129,6 +8724,25 @@
       gameOverOverlay.classList.add('visible');
     };
 
+    const rollMap = (choice) => {
+      let id = choice === 'random' || !MAP_IDS.includes(choice) ? MAP_IDS[(Math.random() * MAP_IDS.length) | 0] : choice;
+      const seed = id === 'castle' ? 1 : ((Math.random() * 0x7fffffff) | 0) || 1;
+      return { id, seed };
+    };
+
+    const applyRoundMap = (spec, reseat) => {
+      const changed = world.loadMap(spec.id, spec.seed);
+      if (changed) navGraph.rebuild(world.mapId);
+      activeRoundMap = { id: world.mapId, seed: world.mapSeed };
+      if (reseat && gamePhase === 'PRE_START') {
+        controller.position.copy(CONFIG.spawnPoint);
+        controller.velocity.set(0, 0, 0);
+        chaser.respawnFarFrom(controller.position, 0.3, 0);
+        if (typeof powerUps !== 'undefined') powerUps.reset(controller, NET.mode !== 'guest');
+      }
+      syncMapUI();
+    };
+
     const restartRound = () => {
       isGameOver = false;
       gamePhase = 'PRE_START';
@@ -8139,6 +8753,8 @@
       countdownBadge.classList.remove('visible');
       startOverlay.classList.add('visible');
       vignetteEl.style.opacity = '0';
+      if (NET.mode !== 'guest') activeRoundMap = rollMap(mapChoice);
+      applyRoundMap(activeRoundMap, false);
       chaseAudio.stopChaseMusic();
       brainrotMixer.stopAll();
       exitSpectator();
@@ -8197,7 +8813,7 @@
       if (NET.mode === 'host') {
         const pick = MediaLibrary.pick(selectedBotId());
         applyMediaPick(pick);
-        broadcast({ t: 'ev', k: 'reset', media: pick });
+        broadcast({ t: 'ev', k: 'reset', media: pick, map: activeRoundMap });
         broadcastLobby();
       } else if (NET.mode === 'solo') {
         applyMediaPick(MediaLibrary.pick(selectedBotId()));
@@ -8691,6 +9307,20 @@
       }
     };
 
+    const syncMapUI = () => {
+      const guest = NET.mode === 'guest';
+      const note = document.getElementById('map-note');
+      const picker = document.getElementById('map-picker');
+      if (note) note.hidden = !guest;
+      if (!picker) return;
+      for (const btn of picker.querySelectorAll('.map-btn')) {
+        const on = !guest && btn.dataset.map === mapChoice;
+        btn.classList.toggle('is-on', on);
+        btn.disabled = guest;
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    };
+
     const diffPicker = document.getElementById('diff-picker');
     if (diffPicker) {
       diffPicker.addEventListener('click', (e) => {
@@ -8704,8 +9334,26 @@
       });
     }
 
+    const mapPicker = document.getElementById('map-picker');
+    if (mapPicker) {
+      mapPicker.addEventListener('click', (e) => {
+        const btn = e.target.closest('.map-btn');
+        if (!btn || !mapPicker.contains(btn) || btn.disabled) return;
+        const id = btn.dataset.map;
+        if (id !== 'random' && !MAP_IDS.includes(id)) return;
+        mapChoice = id;
+        NBA_STORAGE.set('map', id);
+        syncMapUI();
+        if (NET.mode === 'guest' || gamePhase !== 'PRE_START') return;
+        activeRoundMap = rollMap(mapChoice);
+        applyRoundMap(activeRoundMap, true);
+        if (NET.mode === 'host') broadcast({ t: 'ev', k: 'map', map: activeRoundMap });
+      });
+    }
+
     const renderRoomPanel = () => {
       syncDifficultyUI();
+      syncMapUI();
       const active = NET.mode !== 'solo';
       document.body.classList.toggle('net-active', active);
       document.body.classList.toggle('net-guest', NET.mode === 'guest');
@@ -9141,6 +9789,7 @@
           st: r2(survivalTime),
           bo: r2(blackoutRemaining),
           media: currentMedia,
+          map: activeRoundMap,
           diff: BOT_CONFIG.preset,
           pu: powerUps.serialize(),
           players: lobbyList(),
@@ -9309,6 +9958,9 @@
           NET.players.clear();
           applyLobbyPlayers(msg.players);
           setMenuStatus('');
+          if (msg.map && typeof msg.map.id === 'string') {
+            activeRoundMap = { id: msg.map.id, seed: msg.map.seed | 0 };
+          }
           enterArenaFromMenu();
           restartRound();
           guestApplyDifficulty(msg.diff);
@@ -9359,9 +10011,14 @@
       }
     };
 
+    let guestMotion = 0;
+    let guestMotionStamp = performance.now();
+
     const guestApplyWorld = (msg) => {
       if (finite(msg.st) && gamePhase === 'ACTIVE') {
         survivalTime = msg.st;
+        guestMotion = msg.st;
+        guestMotionStamp = performance.now();
         if (survivalTime > bestSurvivalTime) bestSurvivalTime = survivalTime;
       }
       if (finite(msg.bo)) blackoutRemaining = msg.bo;
@@ -9462,8 +10119,17 @@
           showRoundOver();
           break;
         case 'reset':
+          if (msg.map && typeof msg.map.id === 'string') {
+            activeRoundMap = { id: msg.map.id, seed: msg.map.seed | 0 };
+          }
           restartRound();
           applyMediaPick(msg.media);
+          break;
+        case 'map':
+          if (msg.map && typeof msg.map.id === 'string' && gamePhase === 'PRE_START') {
+            activeRoundMap = { id: msg.map.id, seed: msg.map.seed | 0 };
+            applyRoundMap(activeRoundMap, true);
+          }
           break;
         case 'host_away':
           if (msg.v) showBanner('Host tabbed away — the hunt is frozen until they return', 4200, true);
@@ -9665,7 +10331,17 @@
           const secPathTarget = isHost && sec._huntTarget ? sec._huntTarget.pos : controller.position;
           sec.updateVisuals(dt, secPathTarget, camera.position, botSpawned);
         }
-        world.update(elapsed, dt, viewPos, blackoutFactor);
+        let motionT = 0;
+        if (gamePhase === 'ACTIVE') {
+          if (isGuest) motionT = guestMotion + (performance.now() - guestMotionStamp) / 1000;
+          else motionT = survivalTime;
+        }
+        world.update(elapsed, dt, viewPos, blackoutFactor, motionT);
+        if (world._movers.length) {
+          world.nudgeOut(controller.position, controller.velocity, CONFIG.playerRadius, CONFIG.playerHeight);
+          world.nudgeOut(chaser.position, chaser.velocity, 0.42, 1.75);
+          for (const sec of secondaryChasers) world.nudgeOut(sec.position, sec.velocity, 0.42, 1.75);
+        }
         particles.update(dt);
 
         // Closest active bot drives the danger vignette and the catch. Chase music is selectChaseSong.
@@ -9770,6 +10446,17 @@
       difficulty: difficultyId,
       difficultyMult: DIFFICULTY_MULT[difficultyId] || 1,
       botSpeed: chaser.getEffectiveSpeed(),
+      map: world.mapId,
+      mapName: world.mapName,
+      mapSeed: world.mapSeed,
+      mapChoice,
+      movers: world._movers.map((m) => [Number(m.mesh.position.x.toFixed(2)), Number(m.mesh.position.z.toFixed(2))]),
+      nav: navGraph.reachableStats(new THREE.Vector3(0, 0.2, 10)),
+      spawnClear: physics.hasHeadroom(0, 0.2, 10, 0.4, 1.8)
+        && physics.hasHeadroom(-44, 0.2, -44, 0.4, 1.8)
+        && physics.hasHeadroom(44, 0.2, 44, 0.4, 1.8)
+        && physics.hasHeadroom(44, 0.2, -44, 0.4, 1.8)
+        && physics.hasHeadroom(-44, 0.2, 44, 0.4, 1.8),
       chasePlaying: chaseAudio.isPlayingMusic,
       brainrot: brainrotOn,
       brainrotVoices: brainrotMixer.playingCount(),
@@ -9795,6 +10482,7 @@
       fillBotPicker();
       updateMediaLabels();
       syncDifficultyUI();
+      syncMapUI();
       refreshTryAgainButton();
       inputPlayerName.value = NBA_STORAGE.get('player-name', '');
 
