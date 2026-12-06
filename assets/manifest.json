@@ -56,6 +56,11 @@
       "file": "nextbot_doomguy.webp"
     },
     {
+      "id": "nextbot_george_washington.webp",
+      "name": "Nextbot George Washington",
+      "file": "nextbot_george_washington.webp"
+    },
+    {
       "id": "nextbot_gigachad.webp",
       "name": "Nextbot Gigachad",
       "file": "nextbot_gigachad.webp"
@@ -346,6 +351,11 @@
       "id": "nextbot_doomguy.mp3",
       "name": "Nextbot Doomguy",
       "file": "nextbot_doomguy.mp3"
+    },
+    {
+      "id": "nextbot_george_washington.mp3",
+      "name": "Nextbot George Washington",
+      "file": "nextbot_george_washington.mp3"
     },
     {
       "id": "nextbot_gigachad.mp3",
