@@ -26,6 +26,11 @@
       "file": "nextbot_brown_chewing_gum.webp"
     },
     {
+      "id": "nextbot_caseoh.webp",
+      "name": "Nextbot Caseoh",
+      "file": "nextbot_caseoh.webp"
+    },
+    {
       "id": "nextbot_conductor.png",
       "name": "Nextbot Conductor",
       "file": "nextbot_conductor.png"
@@ -286,6 +291,11 @@
       "file": "nextbot_undertaker.webp"
     },
     {
+      "id": "nextbot_vince_mcmahon.webp",
+      "name": "Nextbot Vince Mcmahon",
+      "file": "nextbot_vince_mcmahon.webp"
+    },
+    {
       "id": "nextbot_walter_white.webp",
       "name": "Nextbot Walter White",
       "file": "nextbot_walter_white.webp"
@@ -321,6 +331,11 @@
       "id": "nextbot_brown_chewing_gum.mp3",
       "name": "Nextbot Brown Chewing Gum",
       "file": "nextbot_brown_chewing_gum.mp3"
+    },
+    {
+      "id": "nextbot_caseoh.mp3",
+      "name": "Nextbot Caseoh",
+      "file": "nextbot_caseoh.mp3"
     },
     {
       "id": "nextbot_conductor.mp3",
@@ -576,6 +591,11 @@
       "id": "nextbot_undertaker.mp3",
       "name": "Nextbot Undertaker",
       "file": "nextbot_undertaker.mp3"
+    },
+    {
+      "id": "nextbot_vince_mcmahon.mp3",
+      "name": "Nextbot Vince Mcmahon",
+      "file": "nextbot_vince_mcmahon.mp3"
     },
     {
       "id": "nextbot_walter_white.mp3",
