@@ -5571,6 +5571,44 @@
             }
           }
         }
+
+        // Ramps are solid wedges, not just a walkable top skin: block entry
+        // from the sides and back. You may step onto the slope only where it
+        // is within step height of your feet; a body that clears the wedge
+        // base entirely (stacked or elevated ramps) passes underneath.
+        for (const ramp of this.physics.ramps) {
+          const closestX = THREE.MathUtils.clamp(this.position.x, ramp.minX, ramp.maxX);
+          const closestZ = THREE.MathUtils.clamp(this.position.z, ramp.minZ, ramp.maxZ);
+          const diffX = this.position.x - closestX;
+          const diffZ = this.position.z - closestZ;
+          if (diffX * diffX + diffZ * diffZ >= r * r) continue;
+          const surfY = this.physics.getRampSurfaceY(ramp, closestX, closestZ);
+          if (this.position.y >= surfY - CONFIG.stepHeight) continue;
+          if (this.position.y + h <= ramp.baseY + 0.02) continue;
+          const dist = Math.sqrt(diffX * diffX + diffZ * diffZ);
+          if (dist > 0.0001) {
+            const nx = diffX / dist;
+            const nz = diffZ / dist;
+            const overlap = r - dist;
+            this.position.x += nx * overlap;
+            this.position.z += nz * overlap;
+            const vn = this.velocity.x * nx + this.velocity.z * nz;
+            if (vn < 0) {
+              this.velocity.x -= nx * vn;
+              this.velocity.z -= nz * vn;
+            }
+          } else {
+            const penLeft = Math.abs(this.position.x - ramp.minX);
+            const penRight = Math.abs(ramp.maxX - this.position.x);
+            const penBack = Math.abs(this.position.z - ramp.minZ);
+            const penFront = Math.abs(ramp.maxZ - this.position.z);
+            const minPen = Math.min(penLeft, penRight, penBack, penFront);
+            if (minPen === penLeft) { this.position.x = ramp.minX - r; this.velocity.x = Math.min(0, this.velocity.x); }
+            else if (minPen === penRight) { this.position.x = ramp.maxX + r; this.velocity.x = Math.max(0, this.velocity.x); }
+            else if (minPen === penBack) { this.position.z = ramp.minZ - r; this.velocity.z = Math.min(0, this.velocity.z); }
+            else { this.position.z = ramp.maxZ + r; this.velocity.z = Math.max(0, this.velocity.z); }
+          }
+        }
       }
 
       _moveVertical(dy) {
@@ -7645,6 +7683,44 @@
                 else { this.position.z = b.maxZ + r; this.velocity.z = Math.max(0, this.velocity.z); }
               }
             }
+          }
+        }
+
+        // Ramps are solid wedges, not just a walkable top skin: block entry
+        // from the sides and back. You may step onto the slope only where it
+        // is within step height of your feet; a body that clears the wedge
+        // base entirely (stacked or elevated ramps) passes underneath.
+        for (const ramp of this.physics.ramps) {
+          const closestX = THREE.MathUtils.clamp(this.position.x, ramp.minX, ramp.maxX);
+          const closestZ = THREE.MathUtils.clamp(this.position.z, ramp.minZ, ramp.maxZ);
+          const diffX = this.position.x - closestX;
+          const diffZ = this.position.z - closestZ;
+          if (diffX * diffX + diffZ * diffZ >= r * r) continue;
+          const surfY = this.physics.getRampSurfaceY(ramp, closestX, closestZ);
+          if (this.position.y >= surfY - CONFIG.stepHeight) continue;
+          if (this.position.y + h <= ramp.baseY + 0.02) continue;
+          const dist = Math.sqrt(diffX * diffX + diffZ * diffZ);
+          if (dist > 0.0001) {
+            const nx = diffX / dist;
+            const nz = diffZ / dist;
+            const overlap = r - dist;
+            this.position.x += nx * overlap;
+            this.position.z += nz * overlap;
+            const vn = this.velocity.x * nx + this.velocity.z * nz;
+            if (vn < 0) {
+              this.velocity.x -= nx * vn;
+              this.velocity.z -= nz * vn;
+            }
+          } else {
+            const penLeft = Math.abs(this.position.x - ramp.minX);
+            const penRight = Math.abs(ramp.maxX - this.position.x);
+            const penBack = Math.abs(this.position.z - ramp.minZ);
+            const penFront = Math.abs(ramp.maxZ - this.position.z);
+            const minPen = Math.min(penLeft, penRight, penBack, penFront);
+            if (minPen === penLeft) { this.position.x = ramp.minX - r; this.velocity.x = Math.min(0, this.velocity.x); }
+            else if (minPen === penRight) { this.position.x = ramp.maxX + r; this.velocity.x = Math.max(0, this.velocity.x); }
+            else if (minPen === penBack) { this.position.z = ramp.minZ - r; this.velocity.z = Math.min(0, this.velocity.z); }
+            else { this.position.z = ramp.maxZ + r; this.velocity.z = Math.max(0, this.velocity.z); }
           }
         }
       }
