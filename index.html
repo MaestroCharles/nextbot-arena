@@ -4228,13 +4228,14 @@
         }, 0xffffff, 1, height);
       }
 
-      _buildAbandonedCity() {
+            _buildAbandonedCity() {
         this._queued = [];
         this._gables = [];
         this._crystals = [];
         this.cityNodes = [];
         this.cityEdges = [];
-        const T = 0.5;
+
+        const T = 0.6;
         const slab = 0.4;
         const brick = this._cityMat('brick');
         const concrete = this._cityMat('concrete');
@@ -4245,6 +4246,14 @@
         const trim = this._cityMat('trim');
         const sign = this._cityMat('sign');
         const car = this._cityMat('car');
+        const stone = this.mats.stone;
+        const stoneDark = this.mats.stoneDark;
+        const flagstone = this.mats.flagstone;
+        const wood = this.mats.wood;
+        const postMat = this.mats.post;
+        const iron = this.mats.lanternIron;
+        const gold = this.mats.gold;
+
         if (!this._citySky) {
           const canvas = document.createElement('canvas');
           canvas.width = 16;
@@ -4276,9 +4285,7 @@
         const mark = (id, x, y, z, foot) => this.cityNodes.push({ id, x, y, z, foot: Boolean(foot) });
         const join = (a, b, type) => this.cityEdges.push([a, b, type || 'walk']);
 
-        // Solid wall/rail segment along X or Z, splitting cleanly around openings.
-        // Opening: { a, b, sill, head, glass }.
-        // Windows have a spandrel below, chunky 0.32-high protruding trim sill, recessed 0.32-thick glass, and lintel above.
+        // Chunky wall span along X or Z with recessed 3D window volumes and full-height doorways.
         const wallSpan = (x0, z0, x1, z1, base, h, mat, openings, wallKind = 'wall') => {
           const xa = Math.min(x0, x1);
           const xb = Math.max(x0, x1);
@@ -4296,7 +4303,7 @@
             .sort((p, q) => p.a - q.a);
 
           const emit = (a, b, c, d, y0, yh, m, k) => {
-            if (b - a >= 0.299 && d - c >= 0.299 && yh >= 0.299) {
+            if (b - a >= 0.3 && d - c >= 0.3 && yh >= 0.3) {
               Q((a + b) * 0.5, y0, (c + d) * 0.5, b - a, yh, d - c, m || mat, k || wallKind);
             }
           };
@@ -4308,7 +4315,7 @@
               const c1 = Math.min(xb, o.b);
               if (c0 > cur + 0.01) emit(cur, c0, za, zb, base, h);
               if (c1 > c0 + 0.01) {
-                if (o.sill >= 0.3) {
+                if (o.sill >= 0.32) {
                   const spH = o.sill - 0.32;
                   if (spH >= 0.3) emit(c0, c1, za, zb, base, spH);
                   const sillY = spH >= 0.3 ? base + spH : base;
@@ -4332,7 +4339,7 @@
               const c1 = Math.min(zb, o.b);
               if (c0 > cur + 0.01) emit(xa, xb, cur, c0, base, h);
               if (c1 > c0 + 0.01) {
-                if (o.sill >= 0.3) {
+                if (o.sill >= 0.32) {
                   const spH = o.sill - 0.32;
                   if (spH >= 0.3) emit(xa, xb, c0, c1, base, spH);
                   const sillY = spH >= 0.3 ? base + spH : base;
@@ -4352,8 +4359,8 @@
           }
         };
 
-        // Hollow 3D building volume: four 0.50-thick walls + 0.40-thick roof slab sitting flush on top.
-        const shell = (x0, z0, x1, z1, roofY, mat, openings, baseY = 0) => {
+        // Hollow 3D building shell: four 0.6m walls + flush 0.4m roof slab on top.
+        const shell = (x0, z0, x1, z1, roofY, mat, openings, baseY = 0, roofMat = null) => {
           const wallH = roofY - baseY - slab;
           const by = { n: [], s: [], e: [], w: [] };
           for (const o of openings || []) by[o.side].push(o);
@@ -4361,10 +4368,10 @@
           wallSpan(x0, z0, x1, z0 + T, baseY, wallH, mat, by.n, 'wall');
           wallSpan(x0, z0 + T, x0 + T, z1 - T, baseY, wallH, mat, by.w, 'wall');
           wallSpan(x1 - T, z0 + T, x1, z1 - T, baseY, wallH, mat, by.e, 'wall');
-          Q((x0 + x1) * 0.5, baseY + wallH, (z0 + z1) * 0.5, x1 - x0, slab, z1 - z0, mat, 'roof');
+          Q((x0 + x1) * 0.5, baseY + wallH, (z0 + z1) * 0.5, x1 - x0, slab, z1 - z0, roofMat || mat, 'roof');
         };
 
-        // Chunky roof parapet / cap beams sitting flush on top of a roof (gaps open for ramps/bridges).
+        // Chunky roof parapet cap beams (0.5m thick) sitting flush on a roof with open gaps.
         const parapet = (x0, z0, x1, z1, roofY, h, mat, gaps) => {
           const pw = 0.5;
           const by = { n: [], s: [], e: [], w: [] };
@@ -4375,35 +4382,8 @@
           wallSpan(x1 - pw, z0 + pw, x1, z1 - pw, roofY, h, mat, by.e, 'parapet');
         };
 
-        // Volumetric parked/wrecked car (body + cab as two chunky solid boxes, grounded flush).
-        const addCar = (cx, baseY, cz, alongX) => {
-          const bw = alongX ? 3.6 : 1.8;
-          const bd = alongX ? 1.8 : 3.6;
-          const cw = alongX ? 1.7 : 1.45;
-          const cd = alongX ? 1.45 : 1.7;
-          Q(cx, baseY, cz, bw, 0.65, bd, car, 'car');
-          Q(cx, baseY + 0.65, cz, cw, 0.5, cd, glass, 'cab');
-        };
-
-        // Volumetric AC unit on a roof.
-        const addAC = (cx, baseY, cz, w = 1.6, h = 1.0, d = 1.2) => {
-          Q(cx, baseY, cz, w, h, d, metal, 'ac');
-        };
-
-        // Volumetric elevated water tank on four 0.36x0.36 legs.
-        const addWaterTank = (cx, baseY, cz, legH = 1.6) => {
-          const off = 0.72;
-          for (const sx of [-1, 1]) {
-            for (const sz of [-1, 1]) {
-              Q(cx + sx * off, baseY, cz + sz * off, 0.36, legH, 0.36, metal, 'post');
-            }
-          }
-          Q(cx, baseY + legH, cz, 2.0, 1.4, 2.0, metal, 'tank');
-          Q(cx, baseY + legH + 1.4, cz, 1.5, 0.45, 1.5, trim, 'tank');
-        };
-
-        // Solid wedge ramp helper that also registers low/high nav nodes.
-        const ramp = (x0, x1, z0, z1, baseY, topY, dir, mat, id, fromId, footLow = false) => {
+        // Solid wedge ramp helper that registers low/high nav nodes and joins them.
+        const ramp = (x0, x1, z0, z1, baseY, topY, dir, mat, id, footLow = false) => {
           const xa = Math.min(x0, x1);
           const xb = Math.max(x0, x1);
           const za = Math.min(z0, z1);
@@ -4413,483 +4393,515 @@
           const cz = (za + zb) * 0.5;
           const lx = dir === '+x' ? xa - 0.6 : dir === '-x' ? xb + 0.6 : cx;
           const lz = dir === '+z' ? za - 0.6 : dir === '-z' ? zb + 0.6 : cz;
-          const hx = dir === '+x' ? xb + 0.3 : dir === '-x' ? xa - 0.3 : cx;
-          const hz = dir === '+z' ? zb + 0.3 : dir === '-z' ? za - 0.3 : cz;
+          const hx = dir === '+x' ? xb + 0.35 : dir === '-x' ? xa - 0.35 : cx;
+          const hz = dir === '+z' ? zb + 0.35 : dir === '-z' ? za - 0.35 : cz;
           mark(id + '_lo', lx, baseY, lz, footLow);
           mark(id + '_hi', hx, topY, hz, false);
           join(id + '_lo', id + '_hi', 'ramp');
-          if (fromId) join(fromId, id + '_hi', 'walk');
           return { lo: id + '_lo', hi: id + '_hi' };
+        };
+
+        // Grounded chunky abandoned car (body + cab).
+        const addCar = (cx, baseY, cz, alongX) => {
+          Q(cx, baseY, cz, alongX ? 3.8 : 1.9, 0.7, alongX ? 1.9 : 3.8, car, 'car');
+          Q(cx, baseY + 0.7, cz, alongX ? 1.9 : 1.5, 0.55, alongX ? 1.5 : 1.9, glass, 'cab');
+        };
+
+        // Grounded chunky concrete road barrier.
+        const addBarrier = (cx, baseY, cz, alongX) => {
+          Q(cx, baseY, cz, alongX ? 3.2 : 0.6, 0.9, alongX ? 0.6 : 3.2, concrete, 'barrier');
         };
 
         this._batchRamps = true;
         this._rampGeos = [];
 
-        // =========================================================================
-        // 1. STREET GRID, ROAD MARKINGS & PERIMETER WALLS (100x100m, y = 0)
-        // =========================================================================
+        // =====================================================================
+        // 1. GROUND SLAB, ROAD MARKINGS, PERIMETER WALLS & LANTERNS
+        // =====================================================================
         const yellow = new THREE.MeshBasicMaterial({ color: 0xf5d34a });
         const white = new THREE.MeshBasicMaterial({ color: 0xf4f6f8 });
         this._themeMats.push(yellow, white);
 
-        // Ground slab (top at exact y = 0)
+        // Solid 100x100m street plane at y = 0
         Q(0, -1, 0, 100, 1, 100, asphalt, 'floor');
 
-        // Main Avenue dashed yellow center line (ghost decals, 0.06 high)
-        for (let z = -19; z <= 25; z += 3.6) {
-          if (z > 11 && z < 16) continue;
-          if (z > -4.5 && z < 0.5) continue;
-          Q(0, 0.01, z, 0.3, 0.06, 1.8, yellow, 'paint', true);
+        // North-South Boulevard dashed centerlines (skipping roundabout & crosswalks)
+        for (let z = -44; z <= 44; z += 4.0) {
+          if (z > -15 && z < 11) continue;
+          if (z > 12 && z < 16) continue;
+          Q(0, 0.01, z, 0.32, 0.06, 2.0, yellow, 'paint', true);
         }
-        // Cross Street dashed yellow center line (East-West along z = -12.5)
-        for (let x = -42; x <= 42; x += 4.0) {
-          if (Math.abs(x) < 6) continue;
-          Q(x, 0.01, -12.5, 1.8, 0.06, 0.3, yellow, 'paint', true);
+        // East-West Cross-Street dashed centerlines (along z = -4)
+        for (let x = -44; x <= 44; x += 4.0) {
+          if (x > -14 && x < 14) continue;
+          Q(x, 0.01, -4, 2.0, 0.06, 0.32, yellow, 'paint', true);
         }
-        // Two white crosswalks across Main Avenue
-        for (let i = -5; i <= 5; i++) {
-          Q(i * 0.9, 0.01, 13.5, 0.38, 0.06, 2.4, white, 'paint', true);
-          Q(i * 0.9, 0.01, -2.0, 0.38, 0.06, 2.4, white, 'paint', true);
+        // Four white crosswalks framing the Central Roundabout
+        for (let i = -4; i <= 4; i++) {
+          Q(i * 1.0, 0.01, 5.5, 0.42, 0.06, 2.4, white, 'paint', true);
+          Q(i * 1.0, 0.01, -13.5, 0.42, 0.06, 2.4, white, 'paint', true);
+          Q(-9.5, 0.01, -4 + i * 1.0, 2.4, 0.06, 0.42, white, 'paint', true);
+          Q(9.5, 0.01, -4 + i * 1.0, 2.4, 0.06, 0.42, white, 'paint', true);
         }
 
-        // Perimeter boundary walls (100x100m playable interior, |x| <= 50, |z| <= 50)
+        // Enclosing perimeter walls (100x100m interior) + castle-style buttress pilasters
         Q(0, 0, -50.5, 102, 16, 1, concrete, 'perimeter');
         Q(0, 0, 50.5, 102, 16, 1, concrete, 'perimeter');
         Q(-50.5, 0, 0, 1, 16, 100, concrete, 'perimeter');
         Q(50.5, 0, 0, 1, 16, 100, concrete, 'perimeter');
-
-        // =========================================================================
-        // 2. WEST MARKET ROW (x: -38..-18, z: 4..18, Roof y = 5.2m)
-        // =========================================================================
-        shell(-38, 4, -18, 18, 5.2, brick, [
-          { side: 'e', a: 5.5, b: 8.5, sill: 0, head: 3.1 },
-          { side: 'e', a: 10.0, b: 12.2, sill: 1.0, head: 2.8, glass: true },
-          { side: 'e', a: 13.5, b: 16.5, sill: 0, head: 3.1 },
-          { side: 's', a: -34.5, b: -32.0, sill: 1.0, head: 2.8, glass: true },
-          { side: 's', a: -29.5, b: -26.5, sill: 0, head: 3.1 },
-          { side: 's', a: -24.0, b: -21.5, sill: 1.0, head: 2.8, glass: true },
-          { side: 'w', a: 7.0, b: 10.0, sill: 0, head: 3.1 },
-          { side: 'w', a: 12.0, b: 15.0, sill: 1.0, head: 2.8, glass: true },
-          { side: 'n', a: -34.5, b: -32.0, sill: 1.0, head: 2.8, glass: true },
-          { side: 'n', a: -29.5, b: -27.0, sill: 1.0, head: 2.8, glass: true },
-          { side: 'n', a: -24.5, b: -22.0, sill: 1.0, head: 2.8, glass: true },
-        ]);
-        parapet(-38, 4, -18, 18, 5.2, 0.55, trim, [
-          { side: 'n', a: -29.0, b: -22.0 },
-          { side: 'w', a: 13.0, b: 17.5 },
-        ]);
-        // Volumetric storefront sign mounted flush on South-East wall
-        Q(-19.5, 3.6, 18.2, 0.36, 0.4, 0.4, metal, 'post', true);
-        Q(-21.5, 3.6, 18.2, 0.36, 0.4, 0.4, metal, 'post', true);
-        Q(-20.5, 3.4, 18.6, 3.0, 1.0, 0.4, sign, 'sign', true);
-
-        // West Market Chunky Awning (x: -18..-14, z: 5..15, top y = 2.8m)
-        Q(-16, 2.35, 10, 4.0, 0.45, 10.0, awning, 'awning');
-        for (const pz of [5.4, 10.0, 14.6]) {
-          Q(-14.3, 0, pz, 0.4, 2.35, 0.4, metal, 'post');
+        for (let i = -36; i <= 36; i += 18) {
+          Q(i, 0, -49.6, 1.4, 17.0, 0.8, trim, 'perimeter');
+          Q(i, 0, 49.6, 1.4, 17.0, 0.8, trim, 'perimeter');
+          Q(-49.6, 0, i, 0.8, 17.0, 1.4, trim, 'perimeter');
+          Q(49.6, 0, i, 0.8, 17.0, 1.4, trim, 'perimeter');
         }
-        const wAwnUp = ramp(-17.6, -14.4, 15.0, 21.0, 0, 2.8, '-z', concrete, 'w_awn_up', null, true);
-        // Awning North Landing (x: -18..-14, z: 1..5, top y = 2.8m)
-        Q(-16, 2.35, 3, 4.0, 0.45, 4.0, metal, 'land');
-        Q(-14.3, 0, 1.3, 0.4, 2.35, 0.4, metal, 'post');
-        Q(-17.7, 0, 1.3, 0.4, 2.35, 0.4, metal, 'post');
-        // Awning -> West Market Roof ramp (x: -24..-18, z: 1..4, y: 2.8 -> 5.2m)
-        const wAwnToRoof = ramp(-24.0, -18.0, 1.0, 4.0, 2.8, 5.2, '-x', metal, 'w_awn_roof', null, false);
-        // West Alley Street -> West Market Roof ramp (x: -41..-38, z: 5..15, y: 0 -> 5.2m, +z)
-        const wAlleyUp = ramp(-41.0, -38.0, 5.0, 15.0, 0, 5.2, '+z', concrete, 'w_alley_up', null, true);
-        Q(-39.5, 4.8, 16.5, 3.0, 0.4, 3.0, concrete, 'land');
-        Q(-40.7, 0, 17.7, 0.45, 4.8, 0.45, concrete, 'post');
-        Q(-38.3, 0, 17.7, 0.45, 4.8, 0.45, concrete, 'post');
 
-        mark('w_awn_mid', -16, 2.8, 10, false);
-        mark('w_awn_n', -16, 2.8, 3, false);
-        mark('w_roof_n', -25.5, 5.2, 6, false);
-        mark('w_roof_c', -28, 5.2, 11, false);
-        mark('w_roof_w', -37, 5.2, 16, false);
-        join(wAwnUp.hi, 'w_awn_mid');
-        join('w_awn_mid', 'w_awn_n');
-        join('w_awn_n', wAwnToRoof.lo);
-        join(wAwnToRoof.hi, 'w_roof_n');
-        join('w_roof_n', 'w_roof_c');
-        join('w_roof_c', 'w_roof_w');
-        join('w_roof_w', wAlleyUp.hi);
-        addAC(-33, 5.2, 9.5, 1.6, 1.0, 1.2);
-
-        // =========================================================================
-        // 3. EAST MARKET ROW (x: 18..38, z: 4..18, Roof y = 6.4m)
-        // =========================================================================
-        shell(18, 4, 38, 18, 6.4, brick, [
-          { side: 'w', a: 5.5, b: 8.5, sill: 0, head: 3.2 },
-          { side: 'w', a: 10.0, b: 12.2, sill: 1.0, head: 2.9, glass: true },
-          { side: 'w', a: 13.5, b: 16.5, sill: 0, head: 3.2 },
-          { side: 's', a: 21.5, b: 24.0, sill: 1.0, head: 2.9, glass: true },
-          { side: 's', a: 26.5, b: 29.5, sill: 0, head: 3.2 },
-          { side: 's', a: 32.0, b: 34.5, sill: 1.0, head: 2.9, glass: true },
-          { side: 'e', a: 7.0, b: 10.0, sill: 0, head: 3.2 },
-          { side: 'e', a: 12.0, b: 15.0, sill: 1.0, head: 2.9, glass: true },
-          { side: 'n', a: 22.0, b: 24.5, sill: 1.0, head: 2.9, glass: true },
-          { side: 'n', a: 27.0, b: 29.5, sill: 1.0, head: 2.9, glass: true },
-          { side: 'n', a: 32.0, b: 34.5, sill: 1.0, head: 2.9, glass: true },
-        ]);
-        parapet(18, 4, 38, 18, 6.4, 0.55, trim, [
-          { side: 'n', a: 23.5, b: 28.5 },
-          { side: 'e', a: 13.0, b: 17.5 },
-        ]);
-        // Volumetric storefront sign mounted flush on North-West facade
-        Q(19.5, 4.0, 3.8, 0.36, 0.4, 0.4, metal, 'post', true);
-        Q(21.5, 4.0, 3.8, 0.36, 0.4, 0.4, metal, 'post', true);
-        Q(20.5, 3.8, 3.4, 3.0, 1.0, 0.4, sign, 'sign', true);
-
-        // East Market Chunky Awning (x: 14..18, z: 5..15, top y = 3.0m)
-        Q(16, 2.55, 10, 4.0, 0.45, 10.0, awning, 'awning');
-        for (const pz of [5.4, 10.0, 14.6]) {
-          Q(14.3, 0, pz, 0.4, 2.55, 0.4, metal, 'post');
+        // Warm wrought-iron wall lanterns along avenues & perimeter
+        for (const p of [
+          [0, 5.8, -50.0, 0, 1], [0, 5.8, 50.0, 0, -1],
+          [-50.0, 5.8, -4, 1, 0], [50.0, 5.8, -4, -1, 0],
+          [-16.0, 4.8, 22.0, 1, 0], [14.0, 5.0, -24.0, -1, 0],
+          [-14.0, 4.6, -23.0, 1, 0], [14.0, 5.0, 24.0, -1, 0],
+        ]) {
+          this._addWallLantern(p[0], p[1], p[2], p[3], p[4]);
         }
-        const eAwnUp = ramp(14.4, 17.6, 15.0, 21.0, 0, 3.0, '-z', concrete, 'e_awn_up', null, true);
-        Q(16, 2.55, 3, 4.0, 0.45, 4.0, metal, 'land');
-        Q(14.3, 0, 1.3, 0.4, 2.55, 0.4, metal, 'post');
-        Q(17.7, 0, 1.3, 0.4, 2.55, 0.4, metal, 'post');
-        const eAwnToRoof = ramp(18.0, 25.5, 1.0, 4.0, 3.0, 6.4, '+x', metal, 'e_awn_roof', null, false);
-        const eAlleyUp = ramp(38.0, 41.0, 4.0, 15.0, 0, 6.4, '+z', concrete, 'e_alley_up', null, true);
-        Q(39.5, 6.0, 16.5, 3.0, 0.4, 3.0, concrete, 'land');
-        Q(40.7, 0, 17.7, 0.45, 6.0, 0.45, concrete, 'post');
-        Q(38.3, 0, 17.7, 0.45, 6.0, 0.45, concrete, 'post');
 
-        mark('e_awn_mid', 16, 3.0, 10, false);
-        mark('e_awn_n', 16, 3.0, 3, false);
-        mark('e_roof_n', 26, 6.4, 6, false);
-        mark('e_roof_c', 28, 6.4, 11, false);
-        mark('e_roof_e', 37, 6.4, 16, false);
-        join(eAwnUp.hi, 'e_awn_mid');
-        join('e_awn_mid', 'e_awn_n');
-        join('e_awn_n', eAwnToRoof.lo);
-        join(eAwnToRoof.hi, 'e_roof_n');
-        join('e_roof_n', 'e_roof_c');
-        join('e_roof_c', 'e_roof_e');
-        join('e_roof_e', eAlleyUp.hi);
-        addAC(33, 6.4, 9.5, 1.6, 1.0, 1.2);
+        // =====================================================================
+        // 2. CENTRAL PLAZA — DRY FOUNTAIN & CIVIC OBELISK (center 0, 0, -4)
+        // =====================================================================
+        // Wide steppable flagstone plinth (h = 0.42 <= stepHeight 0.48)
+        Q(0, 0, -4, 11.0, 0.42, 11.0, flagstone, 'plaza');
+        // Dry fountain basin rim (jumpable 0.78m rise above plinth -> top 1.2m)
+        Q(0, 0.42, -4, 5.6, 0.78, 5.6, stoneDark, 'fountain');
+        // Sculpted civic obelisk pedestal + shaft + gold finial
+        Q(0, 1.2, -4, 2.2, 1.8, 2.2, stone, 'monument');
+        Q(0, 3.0, -4, 1.2, 3.8, 1.2, trim, 'monument');
+        Q(0, 6.8, -4, 0.8, 0.6, 0.8, gold, 'monument');
 
-        // =========================================================================
-        // 4. ELEVATED RAIL LINE (x: -36..36, z: -10..-5, Deck top y = 6.4m)
-        // =========================================================================
-        Q(0, 5.9, -7.5, 72, 0.5, 5.0, concrete, 'rail');
-        for (const px of [-34, -22, -10, 0, 10, 22, 34]) {
-          Q(px, 0, -7.5, 1.0, 5.9, 1.0, concrete, 'post');
+        // =====================================================================
+        // 3. SOUTHWEST — THE GRAND RIALTO CINEMA (x: -38..-16, z: 14..34)
+        // =====================================================================
+        shell(-38, 14, -16, 34, 6.8, brick, [
+          { side: 'e', a: 18.0, b: 22.0, sill: 0, head: 3.4 },
+          { side: 'e', a: 26.5, b: 30.0, sill: 0, head: 3.4 },
+          { side: 'n', a: -34.0, b: -30.0, sill: 0, head: 3.4 },
+          { side: 'n', a: -23.0, b: -19.5, sill: 1.2, head: 3.4, glass: true },
+          { side: 'w', a: 21.5, b: 25.5, sill: 0, head: 3.4 },
+          { side: 's', a: -34.0, b: -30.5, sill: 1.2, head: 3.6, glass: true },
+          { side: 's', a: -27.5, b: -24.0, sill: 1.2, head: 3.6, glass: true },
+          { side: 's', a: -21.0, b: -18.0, sill: 1.2, head: 3.6, glass: true },
+        ], 0, stoneDark);
+
+        parapet(-38, 14, -16, 34, 6.8, 0.6, trim, [
+          { side: 'w', a: 16.0, b: 20.0 },
+          { side: 'n', a: -28.0, b: -24.0 },
+          { side: 's', a: -36.0, b: -24.0 },
+        ]);
+
+        // Projection Loft upper tier (x: -36..-24, z: 26..34, top y = 9.6m)
+        shell(-36, 26, -24, 34, 9.6, stone, [
+          { side: 'e', a: 28.0, b: 31.5, sill: 0.9, head: 2.1, glass: true },
+          { side: 'n', a: -32.0, b: -28.0, sill: 0.9, head: 2.1, glass: true },
+        ], 6.8, concrete);
+        parapet(-36, 26, -24, 34, 9.6, 0.55, trim, [
+          { side: 'e', a: 27.0, b: 30.5 },
+          { side: 'n', a: -35.5, b: -32.0 },
+        ]);
+        // Decorative Cinema roof gable accent on south edge (visual crown)
+        this._gables.push({ x0: -35.5, x1: -24.5, z0: 31.2, z1: 33.8, y: 9.6, rise: 1.8, mat: brick });
+
+        // Cinema Marquee Canopy (x: -16..-11, z: 14..30, top y = 3.6m) + North Landing (z: 10.5..14)
+        Q(-13.5, 3.15, 22.0, 5.0, 0.45, 16.0, awning, 'marquee');
+        Q(-13.5, 3.15, 12.25, 5.0, 0.45, 3.5, concrete, 'land');
+        for (const pz of [10.8, 14.3, 19.5, 24.5, 29.7]) {
+          Q(-11.3, 0, pz, 0.6, 3.15, 0.6, stoneDark, 'post');
         }
-        wallSpan(-36, -5.4, 36, -5.0, 6.4, 0.55, metal, [
-          { a: -28.5, b: -23.5, sill: 0, head: 0.55 },
-          { a: 23.5, b: 28.5, sill: 0, head: 0.55 },
-        ], 'rail');
-        wallSpan(-36, -10.0, 36, -9.6, 6.4, 0.55, metal, [
-          { a: -28.5, b: -23.5, sill: 0, head: 0.55 },
-          { a: 23.5, b: 28.5, sill: 0, head: 0.55 },
-        ], 'rail');
-        const railW = ramp(-48.0, -36.0, -9.5, -5.5, 0, 6.4, '+x', concrete, 'rail_w_up', null, true);
-        const railE = ramp(36.0, 48.0, -9.5, -5.5, 0, 6.4, '-x', concrete, 'rail_e_up', null, true);
+        Q(-15.7, 0, 10.8, 0.6, 3.15, 0.6, stoneDark, 'post');
+        // Chunky Art-Deco marquee fascia sign (east edge, leaving z: 16..19.5 open for skywalk!)
+        Q(-11.2, 3.6, 25.0, 0.4, 0.75, 9.6, sign, 'sign');
+        Q(-11.2, 4.35, 25.0, 0.4, 0.35, 9.6, gold, 'sign');
 
-        mark('rail_w', -26, 6.4, -7.5, false);
-        mark('rail_c', 0, 6.4, -7.5, false);
-        mark('rail_e', 26, 6.4, -7.5, false);
-        join(railW.hi, 'rail_w');
-        join('rail_w', 'rail_c');
-        join('rail_c', 'rail_e');
-        join('rail_e', railE.hi);
+        // Rialto Cinema Ramps
+        const cinMarqUp = ramp(-15.5, -11.5, 30.0, 39.0, 0, 3.6, '-z', concrete, 'cin_marq_up', true);
+        const cinRoofUp = ramp(-24.0, -16.0, 10.5, 14.0, 3.6, 6.8, '-x', wood, 'cin_roof_up', false);
+        Q(-26.0, 6.4, 12.25, 4.0, 0.4, 3.5, concrete, 'land');
+        Q(-27.7, 0, 10.8, 0.6, 6.4, 0.6, stoneDark, 'post');
+        Q(-24.3, 0, 10.8, 0.6, 6.4, 0.6, stoneDark, 'post');
 
-        // Rail <-> West Market Roof plank ramp (x: -28..-24, z: -5..4, y: 5.2 -> 6.4m, -z)
-        const plankW = ramp(-28.0, -24.0, -5.0, 4.0, 5.2, 6.4, '-z', metal, 'plank_w', null, false);
-        join('w_roof_n', plankW.lo);
-        join(plankW.hi, 'rail_w');
+        const cinAlleyUp = ramp(-41.5, -38.0, 20.0, 36.0, 0, 6.8, '-z', concrete, 'cin_alley_up', true);
+        Q(-39.75, 6.4, 18.0, 3.5, 0.4, 4.0, concrete, 'land');
+        Q(-41.2, 0, 16.3, 0.6, 6.4, 0.6, stoneDark, 'post');
+        Q(-38.3, 0, 16.3, 0.6, 6.4, 0.6, stoneDark, 'post');
 
-        // Rail <-> East Market Roof level bridge (x: 24..28, z: -5..4, top y = 6.4m)
-        Q(26, 6.0, -0.5, 4.0, 0.4, 9.0, metal, 'bridge');
-        Q(26, 0, -0.5, 0.6, 6.0, 0.6, concrete, 'post');
-        mark('bridge_e', 26, 6.4, -0.5, false);
-        join('e_roof_n', 'bridge_e');
-        join('bridge_e', 'rail_e');
+        const cinLoftE = ramp(-24.0, -18.0, 27.0, 30.5, 6.8, 9.6, '-x', wood, 'cin_loft_e', false);
+        const cinLoftN = ramp(-35.5, -32.0, 19.0, 26.0, 6.8, 9.6, '+z', wood, 'cin_loft_n', false);
 
-        // =========================================================================
-        // 5. WEST APARTMENT BLOCK (Podium y = 4.0m, Upper Roof y = 10.0m)
-        // =========================================================================
-        shell(-40, -38, -18, -18, 4.0, concrete, [
-          { side: 's', a: -31.0, b: -27.5, sill: 0, head: 3.1 },
-          { side: 's', a: -23.0, b: -20.5, sill: 0.9, head: 2.7, glass: true },
-          { side: 'e', a: -32.0, b: -28.5, sill: 0, head: 3.1 },
-          { side: 'w', a: -26.0, b: -23.0, sill: 0.9, head: 2.7, glass: true },
-          { side: 'n', a: -35.0, b: -32.0, sill: 0.9, head: 2.7, glass: true },
+        mark('cin_marq_s', -13.5, 3.6, 26.0, false);
+        mark('cin_marq_mid', -13.5, 3.6, 17.75, false);
+        mark('cin_marq_n', -13.5, 3.6, 12.25, false);
+        mark('cin_land_n', -26.0, 6.8, 12.25, false);
+        mark('cin_roof_c', -26.0, 6.8, 19.0, false);
+        mark('cin_roof_w', -35.5, 6.8, 18.0, false);
+        mark('cin_roof_e', -19.5, 6.8, 22.0, false);
+        mark('cin_loft_c', -30.0, 9.6, 29.0, false);
+        join(cinMarqUp.hi, 'cin_marq_s');
+        join('cin_marq_s', 'cin_marq_mid');
+        join('cin_marq_mid', 'cin_marq_n');
+        join('cin_marq_n', cinRoofUp.lo);
+        join(cinRoofUp.hi, 'cin_land_n');
+        join('cin_land_n', 'cin_roof_c');
+        join('cin_roof_c', 'cin_roof_w');
+        join('cin_roof_w', cinAlleyUp.hi);
+        join('cin_roof_c', 'cin_roof_e');
+        join('cin_roof_e', cinLoftE.lo);
+        join(cinLoftE.hi, 'cin_loft_c');
+        join('cin_loft_c', cinLoftN.hi);
+        join(cinLoftN.lo, 'cin_roof_w');
+        join(cinLoftN.lo, 'cin_roof_c');
+
+        // =====================================================================
+        // 4. NORTHWEST — OLD BRICK FOUNDRY & SMOKESTACK (x: -38..-14, z: -32..-14)
+        // =====================================================================
+        shell(-38, -32, -14, -14, 5.4, brick, [
+          { side: 's', a: -28.0, b: -24.0, sill: 0, head: 3.6 },
+          { side: 'e', a: -25.0, b: -21.0, sill: 0, head: 3.6 },
+          { side: 'n', a: -28.0, b: -24.0, sill: 0, head: 3.6 },
+          { side: 'w', a: -25.0, b: -21.0, sill: 0, head: 3.6 },
+          { side: 's', a: -35.5, b: -31.5, sill: 1.2, head: 3.4, glass: true },
+          { side: 'e', a: -30.0, b: -27.0, sill: 1.2, head: 3.4, glass: true },
+          { side: 'e', a: -19.0, b: -16.0, sill: 1.2, head: 3.4, glass: true },
+        ], 0, concrete);
+
+        parapet(-38, -32, -14, -14, 5.4, 0.55, stoneDark, [
+          { side: 's', a: -28.0, b: -24.0 },
+          { side: 's', a: -22.0, b: -18.0 },
+          { side: 'w', a: -18.0, b: -14.0 },
+          { side: 'n', a: -36.5, b: -29.5 },
         ]);
-        shell(-32, -36, -18, -22, 10.0, brick, [
-          { side: 's', a: -29.5, b: -27.0, sill: 1.2, head: 3.4, glass: true },
-          { side: 's', a: -24.5, b: -22.0, sill: 1.2, head: 3.4, glass: true },
-          { side: 'n', a: -29.5, b: -27.0, sill: 1.2, head: 3.4, glass: true },
-          { side: 'n', a: -24.5, b: -22.0, sill: 1.2, head: 3.4, glass: true },
-          { side: 'e', a: -33.0, b: -30.5, sill: 1.2, head: 3.4, glass: true },
-          { side: 'e', a: -27.5, b: -25.0, sill: 1.2, head: 3.4, glass: true },
-        ], 4.0);
-        parapet(-32, -36, -18, -22, 10.0, 0.6, trim, [
-          { side: 'w', a: -36.0, b: -31.5 },
-          { side: 'e', a: -35.5, b: -30.5 },
+
+        // Sawtooth/Gabled Clerestory Monitor on center of Foundry Roof (walkable lanes all around)
+        Q(-24.0, 5.4, -23.0, 8.0, 1.4, 5.6, metal, 'monitor');
+        this._gables.push({ x0: -28.0, x1: -20.0, z0: -25.8, z1: -20.2, y: 6.8, rise: 1.6, mat: metal });
+
+        // Foundry Street Ramps
+        const fndSouthUp = ramp(-22.0, -18.0, -14.0, -4.0, 0, 5.4, '-z', concrete, 'fnd_s_up', true);
+        const fndWestUp = ramp(-41.5, -38.0, -28.0, -18.0, 0, 5.4, '+z', concrete, 'fnd_w_up', true);
+        Q(-39.75, 5.0, -16.0, 3.5, 0.4, 4.0, concrete, 'land');
+        Q(-41.2, 0, -14.3, 0.6, 5.0, 0.6, stoneDark, 'post');
+        Q(-38.3, 0, -14.3, 0.6, 5.0, 0.6, stoneDark, 'post');
+
+        // West Tram Pier & Bridge linking Foundry Roof (5.4m) <-> Cinema Roof (6.8m)
+        Q(-26.0, 5.6, -1.0, 4.0, 0.4, 6.0, concrete, 'pier');
+        Q(-27.7, 0, -3.7, 0.6, 5.6, 0.6, stoneDark, 'post');
+        Q(-24.3, 0, -3.7, 0.6, 5.6, 0.6, stoneDark, 'post');
+        Q(-27.7, 0, 1.7, 0.6, 5.6, 0.6, stoneDark, 'post');
+        Q(-24.3, 0, 1.7, 0.6, 5.6, 0.6, stoneDark, 'post');
+        const westBrN = ramp(-28.0, -24.0, -14.0, -4.0, 5.4, 6.0, '+z', metal, 'wbr_n', false);
+        const westBrS = ramp(-28.0, -24.0, 2.0, 10.5, 6.0, 6.8, '+z', metal, 'wbr_s', false);
+
+        // Brick Smokestack Tower (x: -39..-33, z: -39..-33, top y = 14.0m)
+        Q(-36.0, 0, -36.0, 6.0, 13.5, 6.0, brick, 'tower');
+        Q(-36.0, 13.5, -36.0, 6.0, 0.5, 6.0, trim, 'tower');
+        parapet(-39, -39, -33, -33, 14.0, 0.65, stoneDark, [
+          { side: 'w', a: -35.8, b: -33.0 },
+          { side: 's', a: -36.5, b: -33.0 },
         ]);
 
-        const aptPodUp = ramp(-46.0, -40.0, -37.5, -33.5, 0, 4.0, '+x', concrete, 'apt_pod_up', null, true);
-        const railToApt = ramp(-28.0, -24.0, -18.0, -10.0, 4.0, 6.4, '+z', metal, 'rail_apt', null, false);
+        // Castle-Style 3-Stage Spiral Catwalk Ascent around Smokestack (5.4 -> 8.2 -> 11.0 -> 14.0m)
+        const smk1 = ramp(-33.0, -29.5, -37.0, -32.0, 5.4, 8.2, '-z', wood, 'smk_1', false);
+        Q(-30.5, 7.8, -39.0, 5.0, 0.4, 4.0, concrete, 'land');
+        Q(-32.7, 0, -40.7, 0.6, 7.8, 0.6, iron, 'post');
+        Q(-28.3, 0, -40.7, 0.6, 7.8, 0.6, iron, 'post');
+        Q(-28.3, 0, -37.3, 0.6, 7.8, 0.6, iron, 'post');
 
-        // External Switchback Fire Escape on West Podium Terrace (x: -40..-32, y: 4.0 -> 7.0 -> 10.0m)
-        const aptF1 = ramp(-39.5, -36.5, -32.0, -24.0, 4.0, 7.0, '+z', metal, 'apt_f1', null, false);
-        Q(-35.75, 6.6, -22.0, 7.5, 0.4, 4.0, metal, 'land');
-        for (const [px, pz] of [[-39.2, -20.3], [-32.3, -20.3], [-39.2, -23.7], [-32.3, -23.7]]) {
-          Q(px, 4.0, pz, 0.45, 2.6, 0.45, metal, 'post');
+        const smk2 = ramp(-39.0, -33.0, -41.0, -39.0, 8.2, 11.0, '-x', wood, 'smk_2', false);
+        Q(-40.75, 10.6, -40.0, 3.5, 0.4, 2.0, concrete, 'land');
+        Q(-42.2, 0, -40.7, 0.6, 10.6, 0.6, iron, 'post');
+        Q(-39.3, 0, -40.7, 0.6, 10.6, 0.6, iron, 'post');
+
+        const smk3 = ramp(-42.5, -39.0, -39.0, -35.5, 11.0, 14.0, '+z', wood, 'smk_3', false);
+        Q(-40.75, 13.6, -34.25, 3.5, 0.4, 2.5, concrete, 'land');
+        Q(-42.2, 0, -33.3, 0.6, 13.6, 0.6, iron, 'post');
+        Q(-39.3, 0, -33.3, 0.6, 13.6, 0.6, iron, 'post');
+
+        // Fast High Timber Escape Ramp from Smokestack Crown (14.0m) south onto Foundry West Roof (5.4m)
+        const smkExit = ramp(-36.5, -33.0, -33.0, -19.0, 5.4, 14.0, '-z', wood, 'smk_exit', false);
+
+        mark('fnd_s', -20.0, 5.4, -16.0, false);
+        mark('fnd_sw', -26.0, 5.4, -16.0, false);
+        mark('fnd_w', -35.0, 5.4, -16.5, false);
+        mark('fnd_nw', -31.25, 5.4, -29.5, false);
+        mark('fnd_e', -17.0, 5.4, -23.0, false);
+        mark('fnd_ne', -17.0, 5.4, -29.5, false);
+        mark('fnd_n', -25.0, 5.4, -29.5, false);
+        mark('wbr_pier', -26.0, 6.0, -1.0, false);
+        mark('smk_l1', -30.5, 8.2, -39.0, false);
+        mark('smk_l2', -40.75, 11.0, -40.0, false);
+        mark('smk_l3', -40.75, 14.0, -34.25, false);
+        mark('smk_top_w', -37.6, 14.0, -34.25, false);
+        mark('smk_top', -36.0, 14.0, -36.0, false);
+
+        join(fndSouthUp.hi, 'fnd_s');
+        join('fnd_s', 'fnd_sw');
+        join('fnd_s', 'fnd_e');
+        join('fnd_e', 'fnd_ne');
+        join('fnd_ne', 'fnd_n');
+        join('fnd_n', 'fnd_nw');
+        join('fnd_sw', 'fnd_w');
+        join('fnd_w', fndWestUp.hi);
+        join('fnd_sw', westBrN.lo);
+        join(westBrN.hi, 'wbr_pier');
+        join('wbr_pier', westBrS.lo);
+        join(westBrS.hi, 'cin_land_n');
+        join('fnd_nw', smk1.lo);
+        join(smk1.hi, 'smk_l1');
+        join('smk_l1', smk2.lo);
+        join(smk2.hi, 'smk_l2');
+        join('smk_l2', smk3.lo);
+        join(smk3.hi, 'smk_l3');
+        join('smk_l3', 'smk_top_w');
+        join('smk_top_w', 'smk_top');
+        join('smk_top', smkExit.hi);
+        join(smkExit.lo, 'fnd_w');
+
+        // =====================================================================
+        // 5. NORTH HIGH STEEL SKYBRIDGE (x: -28..14, z: -40.5..-37.5, y = 8.2m)
+        // =====================================================================
+        Q(-7.0, 7.75, -39.0, 42.0, 0.45, 3.0, metal, 'bridge');
+        for (const px of [-18.0, -7.0, 4.0]) {
+          Q(px, 0, -39.0, 0.9, 7.75, 0.9, stoneDark, 'post');
         }
-        const aptF2 = ramp(-35.5, -32.0, -32.0, -24.0, 7.0, 10.0, '-z', metal, 'apt_f2', null, false);
-        Q(-33.75, 9.6, -34.0, 3.5, 0.4, 4.0, metal, 'land');
-        Q(-35.2, 4.0, -35.7, 0.45, 5.6, 0.45, metal, 'post');
-        Q(-32.3, 4.0, -35.7, 0.45, 5.6, 0.45, metal, 'post');
+        // Chunky steel girder side rails (0.35 thick, 0.55 high)
+        Q(-7.0, 8.2, -40.32, 42.0, 0.55, 0.35, iron, 'rail');
+        Q(-7.0, 8.2, -37.68, 42.0, 0.55, 0.35, iron, 'rail');
 
-        mark('apt_pod_w', -38, 4.0, -35.5, false);
-        mark('apt_pod_nw', -34, 4.0, -33.6, false);
-        mark('apt_pod_sw', -34, 4.0, -19.5, false);
-        mark('apt_pod_s', -26, 4.0, -19.5, false);
-        mark('apt_mid', -35.5, 7.0, -22.0, false);
-        mark('apt_roof_w', -30, 10.0, -34.0, false);
-        mark('apt_roof_c', -25, 10.0, -29.0, false);
-        mark('apt_roof_e', -19.5, 10.0, -33.0, false);
-        join(aptPodUp.hi, 'apt_pod_w');
-        join('apt_pod_w', aptF1.lo);
-        join('apt_pod_w', 'apt_pod_nw');
-        join('apt_pod_nw', 'apt_pod_sw');
-        join('apt_pod_sw', 'apt_pod_s');
-        join('apt_pod_s', railToApt.lo);
-        join(railToApt.hi, 'rail_w');
-        join(aptF1.hi, 'apt_mid');
-        join('apt_mid', aptF2.lo);
-        join(aptF2.hi, 'apt_roof_w');
-        join('apt_roof_w', 'apt_roof_c');
-        join('apt_roof_c', 'apt_roof_e');
+        mark('sky_w', -18.0, 8.2, -39.0, false);
+        mark('sky_c', -7.0, 8.2, -39.0, false);
+        mark('sky_e', 4.0, 8.2, -39.0, false);
+        join('smk_l1', 'sky_w');
+        join('sky_w', 'sky_c');
+        join('sky_c', 'sky_e');
 
-        addAC(-28.5, 10.0, -25.0, 1.6, 1.0, 1.2);
-        addWaterTank(-22.5, 10.0, -25.5, 1.6);
+        // =====================================================================
+        // 6. NORTHEAST — BELLVIEW HOTEL & CONSERVATORY (x: 14..40, z: -40..-12)
+        // =====================================================================
+        // Tier 1 Ground Colonnade & Café Terrace (top y = 4.2m)
+        shell(14, -40, 40, -12, 4.2, stone, [
+          { side: 'w', a: -28.0, b: -24.0, sill: 0, head: 3.4 },
+          { side: 's', a: 21.0, b: 25.0, sill: 0, head: 3.4 },
+          { side: 'e', a: -28.0, b: -24.0, sill: 0, head: 3.4 },
+          { side: 'n', a: 25.0, b: 29.0, sill: 0, head: 3.4 },
+          { side: 'w', a: -20.0, b: -16.5, sill: 1.0, head: 3.1, glass: true },
+          { side: 's', a: 32.0, b: 35.5, sill: 1.0, head: 3.1, glass: true },
+        ], 0, flagstone);
 
-        // =========================================================================
-        // 6. EAST OFFICE BLOCK (Podium y = 4.0m, Upper Tower Roof y = 12.0m)
-        // =========================================================================
-        shell(18, -38, 40, -18, 4.0, concrete, [
-          { side: 's', a: 27.5, b: 31.0, sill: 0, head: 3.1 },
-          { side: 's', a: 20.5, b: 23.0, sill: 0.9, head: 2.7, glass: true },
-          { side: 'w', a: -32.0, b: -28.5, sill: 0, head: 3.1 },
-          { side: 'e', a: -26.0, b: -23.0, sill: 0.9, head: 2.7, glass: true },
-          { side: 'n', a: 32.0, b: 35.0, sill: 0.9, head: 2.7, glass: true },
-        ]);
-        shell(18, -36, 32, -22, 12.0, concrete, [
-          { side: 's', a: 20.0, b: 23.5, sill: 1.2, head: 5.8, glass: true },
-          { side: 's', a: 26.5, b: 30.0, sill: 1.2, head: 5.8, glass: true },
-          { side: 'n', a: 20.0, b: 23.5, sill: 1.2, head: 5.8, glass: true },
-          { side: 'n', a: 26.5, b: 30.0, sill: 1.2, head: 5.8, glass: true },
-          { side: 'w', a: -33.5, b: -30.0, sill: 1.2, head: 5.8, glass: true },
-          { side: 'w', a: -27.0, b: -24.0, sill: 1.2, head: 5.8, glass: true },
-        ], 4.0);
-        parapet(18, -36, 32, -22, 12.0, 0.65, trim, [
-          { side: 'e', a: -36.0, b: -31.5 },
-          { side: 'w', a: -29.5, b: -25.5 },
+        parapet(14, -40, 40, -12, 4.2, 0.55, trim, [
+          { side: 's', a: 14.5, b: 31.0 },
+          { side: 'e', a: -16.5, b: -12.0 },
+          { side: 'w', a: -40.0, b: -22.0 },
+          { side: 'n', a: 14.0, b: 34.0 },
         ]);
 
-        const offPodUp = ramp(40.0, 46.0, -37.5, -34.0, 0, 4.0, '-x', concrete, 'off_pod_up', null, true);
-        const railToOff = ramp(24.0, 28.0, -18.0, -10.0, 4.0, 6.4, '+z', metal, 'rail_off', null, false);
+        // Tier 2 Hotel Mid-Tower (x: 14..34, z: -40..-22, top y = 8.2m)
+        shell(14, -40, 34, -22, 8.2, concrete, [
+          { side: 'w', a: -35.0, b: -31.5, sill: 1.0, head: 3.0, glass: true },
+          { side: 'w', a: -28.0, b: -24.5, sill: 1.0, head: 3.0, glass: true },
+          { side: 's', a: 20.0, b: 24.0, sill: 1.0, head: 3.0, glass: true },
+          { side: 's', a: 27.5, b: 31.5, sill: 1.0, head: 3.0, glass: true },
+          { side: 'n', a: 17.5, b: 21.0, sill: 1.0, head: 3.0, glass: true },
+          { side: 'n', a: 25.0, b: 29.0, sill: 1.0, head: 3.0, glass: true },
+        ], 4.2, concrete);
 
-        // Office Switchback on East Podium Terrace (x: 32..40, y: 4.0 -> 8.0 -> 12.0m)
-        const offF1 = ramp(36.5, 39.5, -34.0, -24.0, 4.0, 8.0, '+z', concrete, 'off_f1', null, false);
-        Q(35.75, 7.6, -22.0, 7.5, 0.4, 4.0, concrete, 'land');
-        for (const [px, pz] of [[39.2, -20.3], [32.3, -20.3], [39.2, -23.7], [32.3, -23.7]]) {
-          Q(px, 4.0, pz, 0.5, 3.6, 0.5, concrete, 'post');
+        parapet(14, -40, 34, -22, 8.2, 0.55, trim, [
+          { side: 'w', a: -40.5, b: -37.0 },
+          { side: 's', a: 14.5, b: 18.5 },
+          { side: 'e', a: -40.0, b: -26.0 },
+          { side: 'n', a: 22.0, b: 34.0 },
+        ]);
+
+        // Tier 3 Hotel Penthouse (x: 22..34, z: -40..-30, top y = 11.2m)
+        shell(22, -40, 34, -30, 11.2, brick, [
+          { side: 'w', a: -38.0, b: -35.0, sill: 0.9, head: 2.2, glass: true },
+          { side: 's', a: 23.5, b: 26.5, sill: 0.9, head: 2.2, glass: true },
+          { side: 'e', a: -37.5, b: -34.0, sill: 0.9, head: 2.2, glass: true },
+        ], 8.2, stoneDark);
+        parapet(22, -40, 34, -30, 11.2, 0.55, trim, [
+          { side: 'w', a: -34.0, b: -30.5 },
+          { side: 's', a: 27.0, b: 30.5 },
+        ]);
+        // Conservatory glass skylight monitor on NE corner of Penthouse
+        Q(30.5, 11.2, -37.0, 4.0, 1.1, 3.2, glass, 'skylight');
+        this._gables.push({ x0: 28.5, x1: 32.5, z0: -38.6, z1: -35.4, y: 12.3, rise: 1.1, mat: metal });
+
+        // South Grand Stone Staircase (castle-style chunky box steps, 12 steps, riser = 0.35m -> 4.2m)
+        const hotelSteps = 12;
+        const hotelStepH = 4.2 / hotelSteps;
+        for (let i = 0; i < hotelSteps; i++) {
+          const zCenter = -3.375 - i * 0.75;
+          Q(22.5, 0, zCenter, 5.4, (i + 1) * hotelStepH, 0.75, stone, 'step');
         }
-        const offF2 = ramp(32.0, 35.5, -34.0, -24.0, 8.0, 12.0, '-z', concrete, 'off_f2', null, false);
-        Q(33.75, 11.6, -35.0, 3.5, 0.4, 2.0, concrete, 'land');
-        Q(35.2, 4.0, -35.7, 0.5, 7.6, 0.5, concrete, 'post');
-        Q(32.3, 4.0, -35.7, 0.5, 7.6, 0.5, concrete, 'post');
+        mark('htl_st_bot', 22.5, 0, -2.4, true);
+        mark('htl_st_mid', 22.5, 2.1, -6.95, false);
+        mark('htl_st_top', 22.5, 4.2, -13.4, false);
+        join('htl_st_bot', 'htl_st_mid', 'ramp');
+        join('htl_st_mid', 'htl_st_top', 'ramp');
 
-        mark('off_pod_e', 38, 4.0, -36.8, false);
-        mark('off_pod_ne', 34, 4.0, -37.0, false);
-        mark('off_pod_se', 34, 4.0, -19.5, false);
-        mark('off_pod_s', 26, 4.0, -19.5, false);
-        mark('off_mid', 35.5, 8.0, -22.0, false);
-        mark('off_roof_e', 30, 12.0, -34.5, false);
-        mark('off_roof_c', 25, 12.0, -29.0, false);
-        mark('off_roof_w', 19.5, 12.0, -27.5, false);
-        join(offPodUp.hi, 'off_pod_e');
-        join('off_pod_e', offF1.lo);
-        join('off_pod_e', 'off_pod_ne');
-        join('off_pod_ne', 'off_pod_se');
-        join('off_pod_se', 'off_pod_s');
-        join('off_pod_s', railToOff.lo);
-        join(railToOff.hi, 'rail_e');
-        join(offF1.hi, 'off_mid');
-        join('off_mid', offF2.lo);
-        join(offF2.hi, 'off_roof_e');
-        join('off_roof_e', 'off_roof_c');
-        join('off_roof_c', 'off_roof_w');
+        // Hotel Ramps (East Alley -> Tier 1, Tier 1 -> Tier 2 dual ramps, Tier 2 -> Penthouse dual ramps)
+        const htlAlleyUp = ramp(40.0, 47.0, -16.0, -12.5, 0, 4.2, '-x', concrete, 'htl_alley_up', true);
+        const htlT2S = ramp(14.8, 18.2, -22.0, -14.0, 4.2, 8.2, '-z', wood, 'htl_t2_s', false);
+        const htlT2E = ramp(35.0, 39.0, -26.0, -16.5, 4.2, 8.2, '-z', wood, 'htl_t2_e', false);
+        Q(36.75, 7.8, -28.0, 5.5, 0.4, 4.0, concrete, 'land');
+        Q(39.2, 4.2, -29.7, 0.6, 3.6, 0.6, stoneDark, 'post');
+        Q(34.3, 4.2, -29.7, 0.6, 3.6, 0.6, stoneDark, 'post');
 
-        addAC(28.5, 12.0, -24.5, 1.8, 1.1, 1.4);
-        addAC(22.0, 12.0, -33.5, 1.4, 1.0, 1.2);
-        addWaterTank(22.5, 12.0, -24.5, 1.8);
+        const htlPenthW = ramp(16.0, 22.0, -34.0, -30.5, 8.2, 11.2, '+x', wood, 'htl_penth_w', false);
+        const htlPenthS = ramp(27.0, 30.5, -30.0, -24.0, 8.2, 11.2, '-z', wood, 'htl_penth_s', false);
 
-        // =========================================================================
-        // 7. CLOCK TOWER (x: -6..6, z: -42..-30, Viewing Platform y = 16.0m)
-        // =========================================================================
-        shell(-6, -42, 6, -30, 16.0, brick, [
-          { side: 's', a: -2.5, b: 2.5, sill: 0, head: 3.6 },
-          { side: 'n', a: -2.5, b: 2.5, sill: 0, head: 3.6 },
-          { side: 's', a: -2.0, b: 2.0, sill: 10.6, head: 14.2, glass: true },
-          { side: 'w', a: -37.5, b: -34.5, sill: 5.5, head: 8.5, glass: true },
-          { side: 'n', a: -1.5, b: 1.5, sill: 6.0, head: 9.2, glass: true },
-        ]);
-        // Chunky 3D clock hands in front of the recessed glass dial
-        Q(0.0, 12.4, -29.78, 0.32, 1.45, 0.32, trim, 'hand', true);
-        Q(0.65, 12.4, -29.44, 1.3, 0.32, 0.32, trim, 'hand', true);
-        parapet(-6, -42, 6, -30, 16.0, 0.9, trim, [
-          { side: 'e', a: -41.5, b: -37.5 },
-          { side: 'w', a: -35.5, b: -30.5 },
-        ]);
+        mark('htl_t1_s', 28.25, 4.2, -14.0, false);
+        mark('htl_t1_w', 16.5, 4.2, -13.4, false);
+        mark('htl_t1_e', 37.0, 4.2, -14.25, false);
+        mark('htl_t2_w', 16.5, 8.2, -39.0, false);
+        mark('htl_t2_sw', 16.5, 8.2, -25.0, false);
+        mark('htl_t2_s', 24.0, 8.2, -25.0, false);
+        mark('htl_t2_e', 36.75, 8.2, -28.0, false);
+        mark('htl_penth_c', 26.5, 11.2, -34.0, false);
 
-        // Clock Tower East Switchback Annex (x: 6..15, z: -41..-26, 0 -> 4 -> 8 -> 12 -> 16m)
-        const twF1 = ramp(12.0, 15.0, -38.0, -29.0, 0, 4.0, '+z', concrete, 'tw_f1', null, true);
-        Q(10.5, 3.6, -27.5, 9.0, 0.4, 3.0, concrete, 'land');
-        Q(6.3, 0, -26.3, 0.5, 3.6, 0.5, concrete, 'post');
-        Q(14.7, 0, -26.3, 0.5, 3.6, 0.5, concrete, 'post');
+        join('htl_st_top', 'htl_t1_s');
+        join('htl_st_top', 'htl_t1_w');
+        join('htl_t1_s', 'htl_t1_e');
+        join('htl_t1_e', htlAlleyUp.hi);
+        join('htl_t1_w', htlT2S.lo);
+        join(htlT2S.hi, 'htl_t2_sw');
+        join('htl_t1_e', htlT2E.lo);
+        join(htlT2E.hi, 'htl_t2_e');
+        join('htl_t2_e', 'htl_t2_s');
+        join('htl_t2_sw', 'htl_t2_s');
+        join('htl_t2_sw', 'htl_t2_w');
+        join('htl_t2_w', 'sky_e');
+        join('htl_t2_sw', htlPenthW.lo);
+        join(htlPenthW.hi, 'htl_penth_c');
+        join('htl_t2_s', htlPenthS.lo);
+        join(htlPenthS.hi, 'htl_penth_c');
 
-        const twF2 = ramp(6.0, 9.0, -38.0, -29.0, 4.0, 8.0, '-z', concrete, 'tw_f2', null, false);
-        Q(10.5, 7.6, -39.5, 9.0, 0.4, 3.0, concrete, 'land');
-        Q(6.3, 0, -40.7, 0.5, 7.6, 0.5, concrete, 'post');
-        Q(14.7, 0, -40.7, 0.5, 7.6, 0.5, concrete, 'post');
-
-        const twF3 = ramp(12.0, 15.0, -38.0, -29.0, 8.0, 12.0, '+z', concrete, 'tw_f3', null, false);
-        Q(10.5, 11.6, -27.5, 9.0, 0.4, 3.0, concrete, 'land');
-        Q(6.3, 4.0, -26.3, 0.5, 7.6, 0.5, concrete, 'post');
-        Q(14.7, 4.0, -26.3, 0.5, 7.6, 0.5, concrete, 'post');
-
-        // Skybridge linking Clock Tower Annex Level 3 (12m) <-> East Office Roof (12m)
-        Q(16.5, 11.6, -27.5, 3.0, 0.4, 3.0, metal, 'bridge');
-        Q(16.5, 0, -27.5, 0.55, 11.6, 0.55, concrete, 'post');
-
-        const twF4 = ramp(6.0, 9.0, -38.0, -29.0, 12.0, 16.0, '-z', concrete, 'tw_f4', null, false);
-        Q(7.5, 15.6, -39.5, 3.0, 0.4, 3.0, concrete, 'land');
-        Q(8.7, 8.0, -40.7, 0.5, 7.6, 0.5, concrete, 'post');
-
-        // West Skywalk Ramp: Clock Tower Viewing Platform (16m) <-> West Apartments Roof (10m)
-        const twWestSky = ramp(-18.0, -6.0, -35.0, -31.0, 10.0, 16.0, '+x', metal, 'tw_west_sky', null, false);
-
-        mark('tw_l1', 10.5, 4.0, -27.5, false);
-        mark('tw_l2', 10.5, 8.0, -39.5, false);
-        mark('tw_l3', 10.5, 12.0, -27.5, false);
-        mark('tw_l4', 7.5, 16.0, -39.5, false);
-        mark('summit', 0, 16.0, -36.0, false);
-        join(twF1.hi, 'tw_l1');
-        join('tw_l1', twF2.lo);
-        join(twF2.hi, 'tw_l2');
-        join('tw_l2', twF3.lo);
-        join(twF3.hi, 'tw_l3');
-        join('tw_l3', 'off_roof_w');
-        join('tw_l3', twF4.lo);
-        join(twF4.hi, 'tw_l4');
-        join('tw_l4', 'summit');
-        join('summit', twWestSky.hi);
-        join(twWestSky.lo, 'apt_roof_e');
-
-        // =========================================================================
-        // 8. TWO-STOREY PARKING GARAGE (x: -14..14, z: 30..44, Decks 3.4m & 6.8m)
-        // =========================================================================
-        Q(0, 3.0, 37, 28, 0.4, 14, concrete, 'deck');
-        for (const px of [-13.5, -4.5, 4.5, 13.5]) {
-          for (const pz of [30.5, 37.0, 43.5]) {
-            Q(px, 0, pz, 0.6, 3.0, 0.6, concrete, 'post');
+        // =====================================================================
+        // 7. SOUTHEAST — COLLAPSED OVERPASS & CONSTRUCTION YARD (x: 14..38, z: 14..34)
+        // =====================================================================
+        // Tier 1 Elevated Highway Deck (open undercroft, top y = 4.2m)
+        Q(26.0, 3.75, 24.0, 24.0, 0.45, 20.0, concrete, 'deck');
+        for (const px of [14.6, 22.0, 30.0, 37.4]) {
+          for (const pz of [14.6, 24.0, 33.4]) {
+            Q(px, 0, pz, 0.8, 3.75, 0.8, stoneDark, 'post');
           }
         }
-        const g1Up = ramp(-22.0, -14.0, 34.5, 39.5, 0, 3.4, '+x', concrete, 'g1_up', null, true);
-
-        Q(-3, 6.4, 37, 22, 0.4, 14, concrete, 'deck');
-        Q(11, 6.4, 42, 6, 0.4, 4, concrete, 'deck');
-        for (const px of [-13.5, -4.5, 4.5, 7.7]) {
-          for (const pz of [30.5, 37.0, 43.5]) {
-            if (pz === 37.0 && px < 7.0) continue; // keep central driving lane open
-            Q(px, 3.4, pz, 0.6, 3.0, 0.6, concrete, 'post');
-          }
-        }
-        Q(13.5, 3.4, 43.5, 0.6, 3.0, 0.6, concrete, 'post');
-        Q(13.5, 3.4, 40.3, 0.6, 3.0, 0.6, concrete, 'post');
-
-        const g2Up = ramp(8.5, 13.5, 31.0, 40.0, 3.4, 6.8, '+z', concrete, 'g2_up', null, false);
-        const g2Exit = ramp(-26.0, -14.0, 30.2, 33.8, 0, 6.8, '+x', concrete, 'g2_exit', null, true);
-
-        parapet(-14, 30, 8, 44, 6.8, 0.85, concrete, [
-          { side: 'w', a: 30.0, b: 34.0 },
-          { side: 'e', a: 39.8, b: 44.0 },
+        parapet(14, 14, 38, 34, 4.2, 0.65, concrete, [
+          { side: 'w', a: 16.0, b: 19.5 },
+          { side: 'w', a: 22.0, b: 28.0 },
+          { side: 'n', a: 26.0, b: 30.5 },
+          { side: 'e', a: 16.0, b: 34.0 },
+          { side: 's', a: 24.0, b: 38.0 },
         ]);
 
-        addCar(-9.0, 3.4, 33.0, false);
-        addCar(-1.0, 3.4, 33.0, false);
-        addCar(-9.0, 3.4, 40.5, false);
-        addCar(1.0, 3.4, 40.5, false);
-        addCar(-8.0, 6.8, 34.0, false);
-        addCar(1.0, 6.8, 34.0, false);
-        addCar(-3.0, 6.8, 40.5, true);
-
-        mark('g1_c', 0, 3.4, 37.0, false);
-        mark('g1_e', 11, 3.4, 30.5, false);
-        mark('g2_land', 11, 6.8, 42.0, false);
-        mark('g2_c', -3, 6.8, 37.0, false);
-        mark('g2_w', -11.5, 6.8, 37.0, false);
-        mark('g2_nw', -11.5, 6.8, 32.0, false);
-        join(g1Up.hi, 'g1_c');
-        join('g1_c', 'g1_e');
-        join('g1_e', g2Up.lo);
-        join(g2Up.hi, 'g2_land');
-        join('g2_land', 'g2_c');
-        join('g2_c', 'g2_w');
-        join('g2_w', 'g2_nw');
-        join('g2_nw', g2Exit.hi);
-
-        // =========================================================================
-        // 9. RAISED PLAZA WITH UNDERCROFT (x: 24..38, z: 30..40, Top y = 2.6m)
-        // =========================================================================
-        Q(31, 2.2, 35, 14, 0.4, 10, concrete, 'plaza');
-        for (const [px, pz] of [[24.5, 30.5], [31.0, 30.5], [37.5, 30.5], [24.5, 39.5], [31.0, 39.5], [37.5, 39.5]]) {
-          Q(px, 0, pz, 0.6, 2.2, 0.6, concrete, 'post');
+        // Tier 2 Timber Construction Scaffold & Crane Deck (x: 24..38, z: 22..34, top y = 7.6m)
+        Q(31.0, 7.2, 28.0, 14.0, 0.4, 12.0, wood, 'deck');
+        for (const px of [24.4, 31.0, 37.45]) {
+          for (const pz of [22.4, 28.0, 33.45]) {
+            Q(px, 4.2, pz, 0.5, 3.0, 0.5, postMat, 'post');
+          }
         }
-        const plazaW = ramp(18.0, 24.0, 33.0, 37.0, 0, 2.6, '+x', concrete, 'plaza_w', null, true);
-        const plazaE = ramp(38.0, 44.0, 33.0, 37.0, 0, 2.6, '-x', concrete, 'plaza_e', null, true);
-        Q(27.0, 2.6, 32.0, 1.6, 0.65, 1.6, brick, 'planter');
-        Q(35.0, 2.6, 38.0, 1.6, 0.65, 1.6, brick, 'planter');
+        // Chunky 3D Tower Crane Mast & Boom on SE corner (flush, zero overlap)
+        Q(36.0, 7.6, 32.0, 1.4, 7.0, 1.4, sign, 'crane');
+        Q(29.35, 14.6, 32.0, 14.7, 0.9, 1.2, iron, 'crane');
+        Q(37.35, 14.6, 32.0, 1.3, 1.4, 1.8, concrete, 'crane');
 
-        mark('plaza_c', 31, 2.6, 35, false);
-        join(plazaW.hi, 'plaza_c');
-        join('plaza_c', plazaE.hi);
+        // Construction Yard Ramps
+        const ovpWestUp = ramp(4.0, 14.0, 22.0, 28.0, 0, 4.2, '+x', concrete, 'ovp_w_up', true);
+        const ovpEastUp = ramp(38.0, 46.0, 16.0, 20.0, 0, 4.2, '-x', concrete, 'ovp_e_up', true);
+        const ovpT2Up = ramp(16.0, 24.0, 26.0, 30.0, 4.2, 7.6, '+x', wood, 'ovp_t2_up', false);
+        const ovpT2Esc = ramp(27.0, 31.0, 34.0, 46.0, 0, 7.6, '-z', wood, 'ovp_t2_esc', true);
 
-        // =========================================================================
-        // 10. STREET SCATTER & VOLUMETRIC COVER (all grounded at y = 0)
-        // =========================================================================
-        addCar(-9.5, 0, 19.5, false);
-        addCar(9.5, 0, -1.5, false);
-        addCar(-10.5, 0, -14.5, true);
-        addCar(-33.0, 0, 24.5, true);
+        // East Viaduct Bridge linking SE Overpass (4.2m) <-> NE Hotel Tier 1 (4.2m)
+        Q(28.25, 3.75, 1.0, 4.5, 0.45, 26.0, concrete, 'bridge');
+        Q(28.25, 0, -5.0, 0.9, 3.75, 0.9, stoneDark, 'post');
+        Q(28.25, 0, 6.0, 0.9, 3.75, 0.9, stoneDark, 'post');
 
-        Q(-43.5, 0, 12.0, 1.6, 1.25, 2.4, metal, 'dump');
-        Q(43.5, 0, 12.0, 1.6, 1.25, 2.4, metal, 'dump');
-        Q(-43.5, 0, -21.0, 1.6, 1.25, 2.4, metal, 'dump');
+        // South Boulevard Broken Pedestrian Skywalk (SW Cinema Marquee 3.6m <-> SE Overpass 4.2m)
+        // Two 3.0m parkour jumps (rise 0.3m each) over South Boulevard!
+        Q(-7.5, 3.2, 17.75, 7.0, 0.4, 3.5, concrete, 'bridge');
+        Q(-4.6, 0, 17.75, 0.8, 3.2, 0.8, stoneDark, 'post');
 
-        Q(-10.5, 0, 24.5, 1.2, 1.1, 1.2, brick, 'crate');
-        Q(-10.5, 1.1, 24.5, 0.75, 0.75, 0.75, brick, 'crate');
-        Q(21.0, 0, 23.0, 1.2, 1.1, 1.2, concrete, 'crate');
-        Q(21.0, 1.1, 23.0, 0.75, 0.75, 0.75, concrete, 'crate');
-        Q(-22.0, 0, 24.0, 1.3, 1.0, 1.3, concrete, 'crate');
+        Q(1.0, 3.5, 17.75, 4.0, 0.4, 3.5, concrete, 'bridge');
+        Q(1.0, 0, 17.75, 0.8, 3.5, 0.8, stoneDark, 'post');
 
-        Q(-9.0, 0, -24.0, 1.6, 0.65, 1.6, brick, 'planter');
-        Q(-9.0, 0, -17.0, 1.6, 0.65, 1.6, brick, 'planter');
+        Q(10.0, 3.8, 17.75, 8.0, 0.4, 3.5, concrete, 'bridge');
+        Q(6.6, 0, 17.75, 0.8, 3.8, 0.8, stoneDark, 'post');
 
-        // =========================================================================
-        // 11. POWER-UP SPAWNS & FLUSH
-        // =========================================================================
+        mark('ovp_w', 16.0, 4.2, 24.5, false);
+        mark('ovp_nw', 16.0, 4.2, 17.75, false);
+        mark('ovp_n', 28.25, 4.2, 16.0, false);
+        mark('ovp_e', 35.5, 4.2, 18.0, false);
+        mark('ovp_t2_c', 29.0, 7.6, 28.0, false);
+        mark('ovp_t2_s', 29.0, 7.6, 33.0, false);
+        mark('viaduct_c', 28.25, 4.2, 1.0, false);
+        mark('skyw_w', -5.2, 3.6, 17.75, false);
+        mark('skyw_c', 1.0, 3.9, 17.75, false);
+        mark('skyw_e', 7.2, 4.2, 17.75, false);
+
+        join(ovpWestUp.hi, 'ovp_w');
+        join('ovp_w', 'ovp_nw');
+        join('ovp_nw', 'ovp_n');
+        join('ovp_n', 'ovp_e');
+        join('ovp_e', ovpEastUp.hi);
+        join('ovp_w', ovpT2Up.lo);
+        join(ovpT2Up.hi, 'ovp_t2_c');
+        join('ovp_t2_c', 'ovp_t2_s');
+        join('ovp_t2_s', ovpT2Esc.hi);
+        join('ovp_n', 'viaduct_c');
+        join('viaduct_c', 'htl_t1_s');
+        join('cin_marq_mid', 'skyw_w');
+        join('skyw_w', 'skyw_c', 'jump');
+        join('skyw_c', 'skyw_e', 'jump');
+        join('skyw_e', 'ovp_nw');
+
+        // =====================================================================
+        // 8. STREET-LEVEL PROPS, CARS, BARRIERS & CRATE STACKS (all y = 0)
+        // =====================================================================
+        addCar(-7.5, 0, 29.0, false);
+        addCar(8.0, 0, -20.0, false);
+        addCar(-10.0, 0, -31.0, true);
+        addCar(20.0, 0, 3.5, true);
+        addCar(20.0, 4.2, 20.0, true);
+
+        addBarrier(-4.5, 0, 37.0, true);
+        addBarrier(8.0, 0, 37.0, true);
+        addBarrier(-43.5, 0, 4.0, false);
+        addBarrier(43.5, 0, -4.0, false);
+
+        // Steppable wooden cargo crate clusters
+        Q(-8.0, 0, 2.0, 1.4, 1.1, 1.4, wood, 'crate');
+        Q(-8.0, 1.1, 2.0, 0.85, 0.85, 0.85, wood, 'crate');
+        Q(10.0, 0, 7.0, 1.4, 1.1, 1.4, wood, 'crate');
+        Q(10.0, 1.1, 7.0, 0.85, 0.85, 0.85, wood, 'crate');
+        Q(-20.0, 0, 39.0, 1.6, 1.2, 2.4, metal, 'dump');
+        Q(38.0, 0, -43.0, 2.4, 1.2, 1.6, metal, 'dump');
+
+        // =====================================================================
+        // 9. POWER-UP SPAWNS & BATCH FLUSH
+        // =====================================================================
         const picks = [
-          [0, 0.2, 14], [-8, 0.2, 8], [8, 0.2, 6], [0, 6.5, -7.5],
-          [-28, 5.3, 11], [28, 6.5, 11], [-25, 10.1, -29], [25, 12.1, -29],
-          [0, 16.1, -36], [0, 3.5, 37], [-3, 6.9, 37], [31, 2.7, 35],
-          [-38, 4.1, -34.5], [38, 4.1, -35.5],
+          [0, 0.2, 11.5],        // South Boulevard near spawn
+          [2.0, 1.3, -4.0],      // Central Dry Fountain basin rim
+          [-7.5, 0.2, -14.0],    // North-West Cross-Street
+          [8.0, 0.2, -4.0],      // East Roundabout approach
+          [-26.0, 0.2, 24.0],    // Inside Rialto Cinema hollow lobby
+          [-26.0, 0.2, -23.0],   // Inside Old Foundry hollow turbine hall
+          [-13.5, 3.7, 22.0],    // Cinema Marquee Canopy
+          [-26.0, 6.9, 19.0],    // Cinema Main Roof
+          [-30.0, 9.7, 29.0],    // Cinema Projection Loft
+          [-36.0, 14.1, -36.0],  // Foundry Smokestack Crown (highest point)
+          [-7.0, 8.3, -39.0],    // North High Steel Skybridge center
+          [26.5, 11.3, -34.0],   // Bellview Hotel Penthouse
+          [28.25, 4.3, 1.0],     // East Viaduct Bridge
+          [29.0, 7.7, 28.0],     // Southeast Construction Crane Deck
         ];
         this.powerUpSpawns.length = 0;
         for (const [x, y, z] of picks) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
