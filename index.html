@@ -1993,7 +1993,6 @@
     <div class="map-picker" id="map-picker" role="group" aria-label="Map">
       <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
       <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
-      <button class="map-btn" type="button" data-map="city" aria-pressed="false">Abandoned City</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
@@ -2188,7 +2187,7 @@
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
 
-    const MAP_IDS = ['castle', 'city'];
+    const MAP_IDS = ['castle'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -4275,847 +4274,12 @@
         }, 0xffffff, 1, height);
       }
 
-                  _buildAbandonedCity() {
-        this._queued = [];
-        this._gables = [];
-        this._crystals = [];
-        this.cityNodes = [];
-        this.cityEdges = [];
-
-        const brick = this._cityMat('brick');
-        const concrete = this._cityMat('concrete');
-        const asphalt = this._cityMat('asphalt');
-        const metal = this._cityMat('metal');
-        const glass = this._cityMat('glass');
-        const awning = this._cityMat('awning');
-        const trim = this._cityMat('trim');
-        const sign = this._cityMat('sign');
-        const car = this._cityMat('car');
-        const stone = this.mats.stone;
-        const stoneDark = this.mats.stoneDark;
-        const flagstone = this.mats.flagstone;
-        const wood = this.mats.wood;
-        const iron = this.mats.lanternIron;
-        const gold = this.mats.gold;
-
-        if (!this._citySky) {
-          const canvas = document.createElement('canvas');
-          canvas.width = 16;
-          canvas.height = 256;
-          const g = canvas.getContext('2d');
-          const grad = g.createLinearGradient(0, 0, 0, 256);
-          grad.addColorStop(0.0, '#6eb4ea');
-          grad.addColorStop(0.42, '#f6c98a');
-          grad.addColorStop(0.72, '#ffb15a');
-          grad.addColorStop(1.0, '#f4d7a4');
-          g.fillStyle = grad;
-          g.fillRect(0, 0, 16, 256);
-          const tex = new THREE.CanvasTexture(canvas);
-          tex.colorSpace = THREE.SRGBColorSpace;
-          this._citySky = tex;
-        }
-        this._applyLook({
-          hemiSky: 0xfff6e4, hemiGround: 0xf0b56e, hemi: 2.05,
-          sun: 0xffe6c2, sunI: 2.6,
-          bounce: 0xffc27a, bounceI: 1.15,
-          fog: 0xf8d7ae, bg: 0xfbe6c4, fogDensity: 0.0026,
-          sky: 0xffffff, skyTex: this._citySky, lantern: 0xffb15a, wall: 0xffc888,
-          exposure: 1.36,
-        });
-
-        const Q = (x, y, z, w, h, d, mat, kind, ghost) => {
-          this._queueBox(x, y, z, w, h, d, mat, kind || 'solid', ghost ? { ghost: true } : null);
-        };
-        const mark = (id, x, y, z, foot) => this.cityNodes.push({ id, x, y, z, foot: Boolean(foot) });
-        const join = (a, b, type) => this.cityEdges.push([a, b, type || 'walk']);
-
-        // Solid parapet beam along roof edges with open traversal gaps.
-        const parapet = (x0, z0, x1, z1, roofY, h, mat, gaps) => {
-          const pw = 0.5;
-          const by = { n: [], s: [], e: [], w: [] };
-          for (const g of gaps || []) by[g.side].push({ a: Math.min(g.a, g.b), b: Math.max(g.a, g.b) });
-          const spanX = (za, zb, list) => {
-            const cuts = list.sort((p, q) => p.a - q.a);
-            let cur = x0;
-            for (const c of cuts) {
-              const c0 = Math.max(cur, c.a);
-              const c1 = Math.min(x1, c.b);
-              if (c0 - cur >= 0.35) Q((cur + c0) * 0.5, roofY, (za + zb) * 0.5, c0 - cur, h, zb - za, mat, 'parapet');
-              if (c1 > cur) cur = c1;
-            }
-            if (x1 - cur >= 0.35) Q((cur + x1) * 0.5, roofY, (za + zb) * 0.5, x1 - cur, h, zb - za, mat, 'parapet');
-          };
-          const spanZ = (xa, xb, list) => {
-            const cuts = list.sort((p, q) => p.a - q.a);
-            let cur = z0 + pw;
-            const zEnd = z1 - pw;
-            for (const c of cuts) {
-              const c0 = Math.max(cur, c.a);
-              const c1 = Math.min(zEnd, c.b);
-              if (c0 - cur >= 0.35) Q((xa + xb) * 0.5, roofY, (cur + c0) * 0.5, xb - xa, h, c0 - cur, mat, 'parapet');
-              if (c1 > cur) cur = c1;
-            }
-            if (zEnd - cur >= 0.35) Q((xa + xb) * 0.5, roofY, (cur + zEnd) * 0.5, xb - xa, h, zEnd - cur, mat, 'parapet');
-          };
-          spanX(z0, z0 + pw, by.n);
-          spanX(z1 - pw, z1, by.s);
-          spanZ(x0, x0 + pw, by.w);
-          spanZ(x1 - pw, x1, by.e);
-        };
-
-        // Applied solid architectural facade relief flush against a solid building face.
-        // Every piece rests flush on the solid directly below it (pilasters, spandrels, sills,
-        // recessed glass insets, lintels, and shallow recessed doorways). Zero hollow holes.
-        const facadeRelief = ({ face, plane, a0, a1, baseY, topY, bays, wallMat, trimMat, hasDoor, doorBay }) => {
-          const total = a1 - a0;
-          const pilW = 0.65;
-          const bayW = (total - pilW * (bays + 1)) / bays;
-          if (bayW < 0.8) return;
-          const H = topY - baseY;
-          const dPil = 0.42;
-          const dGlass = 0.32;
-          const dSill = 0.46;
-          const signDir = (face === 'e' || face === 's') ? 1 : -1;
-          const alongX = (face === 'n' || face === 's');
-
-          const put = (u0, u1, y0, yh, depth, mat, kind) => {
-            if (u1 - u0 < 0.3 || yh < 0.3 || depth < 0.3) return;
-            const uc = (u0 + u1) * 0.5;
-            const uw = u1 - u0;
-            const pc = plane + signDir * depth * 0.5;
-            if (alongX) Q(uc, y0, pc, uw, yh, depth, mat, kind || 'wall');
-            else Q(pc, y0, uc, depth, yh, uw, mat, kind || 'wall');
-          };
-
-          for (let i = 0; i <= bays; i++) {
-            const p0 = a0 + i * (pilW + bayW);
-            put(p0, p0 + pilW, baseY, H, dPil, trimMat, 'wall');
-          }
-
-          for (let i = 0; i < bays; i++) {
-            const b0 = a0 + pilW + i * (pilW + bayW);
-            const b1 = b0 + bayW;
-            if (hasDoor && i === doorBay && H >= 3.2) {
-              const doorH = Math.min(2.6, H - 0.6);
-              put(b0, b1, baseY, doorH, dGlass, stoneDark, 'door');
-              put(b0, b1, baseY + doorH, H - doorH, dPil, trimMat, 'wall');
-            } else if (H >= 2.6) {
-              const spandrelH = Math.min(1.15, H * 0.28);
-              const sillH = 0.32;
-              const lintelH = Math.max(0.45, H * 0.16);
-              const winH = H - spandrelH - sillH - lintelH;
-              if (winH >= 0.65) {
-                put(b0, b1, baseY, spandrelH, dPil, wallMat, 'wall');
-                put(b0, b1, baseY + spandrelH, sillH, dSill, trimMat, 'sill');
-                put(b0, b1, baseY + spandrelH + sillH, winH, dGlass, glass, 'win');
-                put(b0, b1, baseY + spandrelH + sillH + winH, lintelH, dPil, wallMat, 'wall');
-              } else {
-                put(b0, b1, baseY, H, dPil, wallMat, 'wall');
-              }
-            } else {
-              put(b0, b1, baseY, H, dPil, wallMat, 'wall');
-            }
-          }
-        };
-
-        // Solid stepped masonry staircase: every tread is a full-height solid block down to
-        // supportY, enclosed on open sides by stepped solid cheek walls. Zero wedges or voids.
-        const solidStair = ({
-          x0, x1, z0, z1, baseY, topY, dir, steps, mat, cheekMat,
-          supportY, cheekL = true, cheekR = true, id, footLow = false,
-        }) => {
-          const sY = supportY == null ? baseY : supportY;
-          const rise = (topY - baseY) / steps;
-          const cheekW = 0.45;
-          const alongX = dir === '+x' || dir === '-x';
-          const spanLen = alongX ? (x1 - x0) : (z1 - z0);
-          const tread = spanLen / steps;
-          const cMat = cheekMat || stoneDark;
-
-          const inX0 = alongX ? x0 : x0 + (cheekL ? cheekW : 0);
-          const inX1 = alongX ? x1 : x1 - (cheekR ? cheekW : 0);
-          const inZ0 = alongX ? z0 + (cheekL ? cheekW : 0) : z0;
-          const inZ1 = alongX ? z1 - (cheekR ? cheekW : 0) : z1;
-
-          for (let i = 0; i < steps; i++) {
-            const stepTop = baseY + (i + 1) * rise;
-            const stepH = stepTop - sY;
-            if (alongX) {
-              const sx0 = dir === '+x' ? x0 + i * tread : x1 - (i + 1) * tread;
-              const sx1 = sx0 + tread;
-              Q((sx0 + sx1) * 0.5, sY, (inZ0 + inZ1) * 0.5, tread, stepH, inZ1 - inZ0, mat, 'step');
-            } else {
-              const sz0 = dir === '+z' ? z0 + i * tread : z1 - (i + 1) * tread;
-              const sz1 = sz0 + tread;
-              Q((inX0 + inX1) * 0.5, sY, (sz0 + sz1) * 0.5, inX1 - inX0, stepH, tread, mat, 'step');
-            }
-          }
-
-          const segs = steps > 10 ? 3 : 2;
-          for (let s = 0; s < segs; s++) {
-            const i0 = Math.floor((s * steps) / segs);
-            const i1 = Math.floor(((s + 1) * steps) / segs);
-            if (i1 <= i0) continue;
-            const cTop = baseY + i1 * rise + 0.52;
-            const cH = cTop - sY;
-            const len = (i1 - i0) * tread;
-            if (alongX) {
-              const cx0 = dir === '+x' ? x0 + i0 * tread : x1 - i1 * tread;
-              const cx = cx0 + len * 0.5;
-              if (cheekL) Q(cx, sY, z0 + cheekW * 0.5, len, cH, cheekW, cMat, 'wall');
-              if (cheekR) Q(cx, sY, z1 - cheekW * 0.5, len, cH, cheekW, cMat, 'wall');
-            } else {
-              const cz0 = dir === '+z' ? z0 + i0 * tread : z1 - i1 * tread;
-              const cz = cz0 + len * 0.5;
-              if (cheekL) Q(x0 + cheekW * 0.5, sY, cz, cheekW, cH, len, cMat, 'wall');
-              if (cheekR) Q(x1 - cheekW * 0.5, sY, cz, cheekW, cH, len, cMat, 'wall');
-            }
-          }
-
-          const cx = (inX0 + inX1) * 0.5;
-          const cz = (inZ0 + inZ1) * 0.5;
-          const lx = dir === '+x' ? x0 - 0.85 : dir === '-x' ? x1 + 0.85 : cx;
-          const lz = dir === '+z' ? z0 - 0.85 : dir === '-z' ? z1 + 0.85 : cz;
-          const hx = dir === '+x' ? x1 + 0.65 : dir === '-x' ? x0 - 0.65 : cx;
-          const hz = dir === '+z' ? z1 + 0.65 : dir === '-z' ? z0 - 0.65 : cz;
-          mark(id + '_lo', lx, baseY, lz, footLow);
-          mark(id + '_mid', cx, (baseY + topY) * 0.5, cz, false);
-          mark(id + '_hi', hx, topY, hz, false);
-          join(id + '_lo', id + '_mid', 'walk');
-          join(id + '_mid', id + '_hi', 'walk');
-          return { lo: id + '_lo', mid: id + '_mid', hi: id + '_hi' };
-        };
-
-        // Grounded real streetlight: solid stone plinth + chunky 0.38m iron post +
-        // lantern arm, iron cap/base, glowing amber glass core, and warm fog halo.
-        const addStreetlight = (x, baseY, z, nx, nz) => {
-          Q(x, baseY, z, 0.64, 0.55, 0.64, stoneDark, 'lamp');
-          Q(x, baseY + 0.55, z, 0.38, 4.45, 0.38, iron, 'lamp');
-
-          const group = new THREE.Group();
-          group.position.set(x, baseY + 5.0, z);
-          const armLen = 0.95;
-          const armGeo = new THREE.BoxGeometry(nx !== 0 ? armLen : 0.16, 0.16, nz !== 0 ? armLen : 0.16);
-          const arm = new THREE.Mesh(armGeo, iron);
-          arm.position.set(nx * armLen * 0.5, -0.08, nz * armLen * 0.5);
-          group.add(arm);
-          this._dynGeos.push(armGeo);
-
-          const lx = nx * armLen;
-          const lz = nz * armLen;
-          const cap = new THREE.Mesh(this.lanternGeos.cap, iron);
-          cap.position.set(lx, -0.22, lz);
-          group.add(cap);
-          const glassCore = new THREE.Mesh(this.lanternGeos.glass, this.mats.lanternGlass);
-          glassCore.position.set(lx, -0.50, lz);
-          group.add(glassCore);
-          const base = new THREE.Mesh(this.lanternGeos.base, iron);
-          base.position.set(lx, -0.76, lz);
-          group.add(base);
-
-          const haloMat = new THREE.SpriteMaterial({
-            map: this.lanternHaloTex,
-            color: 0xffb866,
-            transparent: true,
-            opacity: 0.58,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-          });
-          this._themeMats.push(haloMat);
-          const halo = new THREE.Sprite(haloMat);
-          halo.position.set(lx, -0.50, lz);
-          halo.scale.set(2.9, 2.9, 1);
-          group.add(halo);
-
-          this.scene.add(group);
-          this._spawned.push(group);
-          this.wallLanterns.push({
-            lightPos: new THREE.Vector3(x + lx, baseY + 4.4, z + lz),
-            halo,
-            phase: Math.random() * Math.PI * 2,
-            speed: 3.2 + Math.random() * 2.0,
-          });
-        };
-
-        const addCar = (cx, baseY, cz, alongX) => {
-          Q(cx, baseY, cz, alongX ? 3.8 : 1.9, 0.72, alongX ? 1.9 : 3.8, car, 'car');
-          Q(cx, baseY + 0.72, cz, alongX ? 1.95 : 1.5, 0.58, alongX ? 1.5 : 1.95, glass, 'cab');
-        };
-        const addBarrier = (cx, baseY, cz, alongX) => {
-          Q(cx, baseY, cz, alongX ? 3.2 : 0.6, 0.9, alongX ? 0.6 : 3.2, concrete, 'barrier');
-        };
-
-        this._batchRamps = false;
-        this._rampGeos = [];
-
-        // =====================================================================
-        // 1. GROUND SLAB, ROAD MARKINGS, PERIMETER WALLS & REAL STREETLIGHTS
-        // =====================================================================
-        const yellow = new THREE.MeshBasicMaterial({ color: 0xf5d34a });
-        const white = new THREE.MeshBasicMaterial({ color: 0xf4f6f8 });
-        this._themeMats.push(yellow, white);
-
-        // Solid 100x100m street plane at y = 0
-        Q(0, -1, 0, 100, 1, 100, asphalt, 'floor');
-
-        // North-South Boulevard dashed centerlines
-        for (let z = -42; z <= 42; z += 8.0) {
-          if (z > -15 && z < 7) continue;
-          if (z > 13 && z < 22) continue;
-          Q(0, 0.01, z, 0.34, 0.06, 3.2, yellow, 'paint', true);
-        }
-        // East-West Avenue dashed centerlines along z = -5
-        for (let x = -42; x <= 42; x += 8.0) {
-          if (x > -13 && x < 13) continue;
-          Q(x, 0.01, -5, 3.2, 0.06, 0.34, yellow, 'paint', true);
-        }
-        // Four crosswalks framing the Central Civic Plaza
-        for (let i = -1; i <= 1; i++) {
-          Q(i * 2.0, 0.01, 3.2, 0.65, 0.06, 2.2, white, 'paint', true);
-          Q(i * 2.0, 0.01, -13.2, 0.65, 0.06, 2.2, white, 'paint', true);
-          Q(-9.2, 0.01, -5 + i * 2.0, 2.2, 0.06, 0.65, white, 'paint', true);
-          Q(9.2, 0.01, -5 + i * 2.0, 2.2, 0.06, 0.65, white, 'paint', true);
-        }
-
-        // Solid perimeter walls & buttress pilasters (100x100m interior)
-        Q(0, 0, -50.5, 102, 16, 1, concrete, 'perimeter');
-        Q(0, 0, 50.5, 102, 16, 1, concrete, 'perimeter');
-        Q(-50.5, 0, 0, 1, 16, 100, concrete, 'perimeter');
-        Q(50.5, 0, 0, 1, 16, 100, concrete, 'perimeter');
-        for (let i = -36; i <= 36; i += 24) {
-          Q(i, 0, -49.6, 1.4, 17.0, 0.8, trim, 'perimeter');
-          Q(i, 0, 49.6, 1.4, 17.0, 0.8, trim, 'perimeter');
-          Q(-49.6, 0, i, 0.8, 17.0, 1.4, trim, 'perimeter');
-          Q(49.6, 0, i, 0.8, 17.0, 1.4, trim, 'perimeter');
-        }
-
-        // Real streetlights lining avenues and intersections
-        addStreetlight(-10.2, 0, 5.5, 1, 0);
-        addStreetlight(10.2, 0, 5.5, -1, 0);
-        addStreetlight(-10.2, 0, -14.2, 1, 0);
-        addStreetlight(10.2, 0, -14.2, -1, 0);
-        addStreetlight(-10.2, 0, 29.0, 1, 0);
-        addStreetlight(10.2, 0, 29.0, -1, 0);
-        addStreetlight(-10.2, 0, -32.0, 1, 0);
-        addStreetlight(10.2, 0, -32.0, -1, 0);
-        addStreetlight(-34.0, 0, -11.5, 0, 1);
-        addStreetlight(34.0, 0, -11.5, 0, 1);
-
-        // =====================================================================
-        // 2. COMPACT CENTRAL CIVIC PLAZA & FOUNTAIN MONUMENT (center 0, 0, -5)
-        // =====================================================================
-        Q(0, 0, -5, 9.2, 0.35, 9.2, flagstone, 'plaza');
-        Q(0, 0.35, -5, 4.8, 0.80, 4.8, stoneDark, 'fountain');
-        Q(0, 1.15, -5, 2.0, 1.75, 2.0, stone, 'monument');
-        Q(0, 2.90, -5, 1.15, 3.6, 1.15, trim, 'monument');
-        Q(0, 6.50, -5, 0.75, 0.6, 0.75, gold, 'monument');
-
-        // =====================================================================
-        // 3. SOUTHWEST BLOCK — THE RIALTO CINEMA & TERRACE (solid masonry)
-        // =====================================================================
-        // Flush raised solid sidewalks (0.35m high, cleanly clear of stairs & piers)
-        Q(-32.75, 0, 8.75, 6.5, 0.35, 2.5, concrete, 'walk');
-        Q(-12.25, 0, 22.0, 2.5, 0.35, 24.0, concrete, 'walk');
-
-        // Solid Main Cinema Hall (x: -36..-18, z: 10..34, top y = 6.3m)
-        Q(-27.0, 0, 22.0, 18.0, 6.3, 24.0, brick, 'wall');
-        facadeRelief({
-          face: 'n', plane: 10.0, a0: -35.6, a1: -29.8, baseY: 0.35, topY: 5.95,
-          bays: 1, wallMat: brick, trimMat: trim, hasDoor: true, doorBay: 0,
-        });
-        facadeRelief({
-          face: 's', plane: 34.0, a0: -35.6, a1: -18.4, baseY: 0, topY: 5.95,
-          bays: 2, wallMat: brick, trimMat: stoneDark, hasDoor: false,
-        });
-
-        // Solid East Cinema Terrace Wing (replaces old open canopy; x: -18..-13.5, z: 10..34, top y = 3.85m)
-        Q(-15.75, 0, 22.0, 4.5, 3.85, 24.0, stone, 'wall');
-        facadeRelief({
-          face: 'e', plane: -13.5, a0: 19.6, a1: 33.6, baseY: 0.35, topY: 3.50,
-          bays: 2, wallMat: brick, trimMat: trim, hasDoor: true, doorBay: 0,
-        });
-        // Solid art-deco marquee parapet sign along East Terrace edge (south of skywalk gap)
-        Q(-13.75, 3.85, 26.8, 0.5, 0.72, 13.4, sign, 'parapet');
-        Q(-13.75, 4.57, 26.8, 0.5, 0.35, 13.4, gold, 'parapet');
-
-        // Solid Cinema Main Roof Parapets
-        parapet(-36, 10, -18, 34, 6.3, 0.55, trim, [
-          { side: 'n', a: -29.8, b: -21.0 },
-          { side: 'w', a: 10.0, b: 14.5 },
-          { side: 's', a: -35.5, b: -24.5 },
-        ]);
-
-        // Solid Upper Projection Penthouse (x: -34..-25, z: 24..33, top y = 9.1m)
-        Q(-29.5, 6.3, 28.5, 9.0, 2.8, 9.0, stone, 'wall');
-        parapet(-34, 24, -25, 33, 9.1, 0.5, trim, [
-          { side: 'e', a: 24.0, b: 27.6 },
-          { side: 'n', a: -34.0, b: -30.2 },
-        ]);
-        this._gables.push({ x0: -33.6, x1: -25.4, z0: 30.2, z1: 32.8, y: 9.1, rise: 1.6, mat: brick });
-        Q(-27.0, 9.1, 28.6, 2.0, 0.95, 1.8, metal, 'vent');
-
-        // Solid Stepped Staircases for Cinema:
-        // 1) South Street -> East Terrace (11 steps, riser = 0.35m, z: 34..43.9, x: -18..-13.5)
-        const cinTerStair = solidStair({
-          x0: -18.0, x1: -13.5, z0: 34.0, z1: 43.9, baseY: 0, topY: 3.85,
-          dir: '-z', steps: 11, mat: stone, cheekMat: stoneDark, supportY: 0,
-          id: 'cin_ter_st', footLow: true,
-        });
-        // 2) East Terrace (3.85m) -> Cinema Main Roof (6.3m) along North exterior (z: 6.5..10.0)
-        Q(-14.75, 0, 8.25, 2.5, 3.85, 3.5, stone, 'wall');
-        const cinMainStair = solidStair({
-          x0: -21.25, x1: -16.0, z0: 6.5, z1: 10.0, baseY: 3.85, topY: 6.3,
-          dir: '-x', steps: 7, mat: stone, cheekMat: stoneDark, supportY: 0,
-          cheekR: false, id: 'cin_main_st', footLow: false,
-        });
-        Q(-22.875, 0, 8.25, 3.25, 6.3, 3.5, stone, 'wall');
-
-        // 3) West Alley -> Cinema Main Roof (18 steps, riser = 0.35m, z: 14.5..27.1, x: -39.6..-36.0)
-        Q(-37.8, 0, 12.25, 3.6, 6.3, 4.5, concrete, 'wall');
-        const cinWestStair = solidStair({
-          x0: -39.6, x1: -36.0, z0: 14.5, z1: 27.1, baseY: 0, topY: 6.3,
-          dir: '-z', steps: 18, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          cheekR: false, id: 'cin_west_st', footLow: true,
-        });
-        // 4) Cinema Roof -> Penthouse East Stair (8 steps, riser = 0.35m, x: -25.0..-19.8, z: 24.0..27.5)
-        const cinPentE = solidStair({
-          x0: -25.0, x1: -19.8, z0: 24.0, z1: 27.5, baseY: 6.3, topY: 9.1,
-          dir: '-x', steps: 8, mat: wood, cheekMat: stoneDark, supportY: 6.3,
-          id: 'cin_pent_e', footLow: false,
-        });
-        // 5) Cinema Roof -> Penthouse North Stair (8 steps, riser = 0.35m, x: -34.0..-30.5, z: 18.4..24.0)
-        const cinPentN = solidStair({
-          x0: -34.0, x1: -30.5, z0: 18.4, z1: 24.0, baseY: 6.3, topY: 9.1,
-          dir: '+z', steps: 8, mat: wood, cheekMat: stoneDark, supportY: 6.3,
-          id: 'cin_pent_n', footLow: false,
-        });
-
-        mark('cin_ter_s', -15.75, 3.85, 29.0, false);
-        mark('cin_ter_mid', -15.75, 3.85, 17.5, false);
-        mark('cin_ter_n', -14.75, 3.85, 8.25, false);
-        mark('cin_roof_ne', -22.875, 6.3, 8.25, false);
-        mark('cin_roof_c', -27.0, 6.3, 15.5, false);
-        mark('cin_roof_w', -34.0, 6.3, 12.25, false);
-        mark('cin_roof_e', -19.0, 6.3, 21.0, false);
-        mark('cin_pent_c', -29.5, 9.1, 27.0, false);
-        join(cinTerStair.hi, 'cin_ter_s');
-        join('cin_ter_s', 'cin_ter_mid');
-        join('cin_ter_mid', 'cin_ter_n');
-        join('cin_ter_n', cinMainStair.lo);
-        join(cinMainStair.hi, 'cin_roof_ne');
-        join('cin_roof_ne', 'cin_roof_c');
-        join('cin_roof_c', 'cin_roof_w');
-        join('cin_roof_w', cinWestStair.hi);
-        join('cin_roof_c', 'cin_roof_e');
-        join('cin_roof_e', cinPentE.lo);
-        join(cinPentE.hi, 'cin_pent_c');
-        join('cin_roof_w', cinPentN.lo);
-        join('cin_roof_c', cinPentN.lo);
-        join(cinPentN.hi, 'cin_pent_c');
-
-        // =====================================================================
-        // 4. NORTHWEST BLOCK — OLD BRICK FOUNDRY & WATER TOWER (solid masonry)
-        // =====================================================================
-        // Flush raised solid sidewalks (0.35m high, cleanly clear of stairs & piers)
-        Q(-32.75, 0, -15.25, 6.5, 0.35, 2.5, concrete, 'walk');
-        Q(-21.25, 0, -15.25, 6.5, 0.35, 2.5, concrete, 'walk');
-        Q(-12.25, 0, -25.25, 2.5, 0.35, 17.5, concrete, 'walk');
-
-        // Solid Main Foundry Building (x: -36..-13.5, z: -34..-16.5, top y = 5.6m)
-        Q(-24.75, 0, -25.25, 22.5, 5.6, 17.5, brick, 'wall');
-        facadeRelief({
-          face: 's', plane: -16.5, a0: -35.4, a1: -29.8, baseY: 0.35, topY: 5.25,
-          bays: 1, wallMat: brick, trimMat: stoneDark, hasDoor: true, doorBay: 0,
-        });
-        facadeRelief({
-          face: 'e', plane: -13.5, a0: -33.4, a1: -17.0, baseY: 0.35, topY: 5.25,
-          bays: 2, wallMat: brick, trimMat: stoneDark, hasDoor: true, doorBay: 1,
-        });
-        parapet(-36, -34, -13.5, -16.5, 5.6, 0.55, stoneDark, [
-          { side: 's', a: -29.8, b: -24.2 },
-          { side: 's', a: -18.5, b: -13.5 },
-          { side: 'w', a: -34.0, b: -31.8 },
-          { side: 'w', a: -21.0, b: -16.5 },
-          { side: 'n', a: -36.0, b: -29.5 },
-        ]);
-
-        // Solid Clerestory Monitor with pitched metal gable on Foundry Roof center
-        Q(-23.0, 5.6, -24.5, 8.0, 1.3, 5.0, metal, 'monitor');
-        this._gables.push({ x0: -27.0, x1: -19.0, z0: -27.0, z1: -22.0, y: 6.9, rise: 1.5, mat: metal });
-
-        // Solid Water Tower Bastion (x: -38..-30, z: -38..-34 from y=0..8.4;
-        // plus upper tier x: -36..-30, z: -34..-32 on Foundry y=5.6..8.4 — zero overlap!)
-        Q(-34.0, 0, -36.0, 8.0, 8.4, 4.0, brick, 'wall');
-        Q(-33.0, 5.6, -33.0, 6.0, 2.8, 2.0, brick, 'wall');
-        parapet(-38, -38, -30, -34, 8.4, 0.55, trim, [
-          { side: 'n', a: -38.0, b: -34.0 },
-          { side: 'w', a: -38.0, b: -34.0 },
-          { side: 'e', a: -38.0, b: -34.0 },
-          { side: 's', a: -36.0, b: -30.0 },
-        ]);
-        // Boxy Water Tank on solid NW corner of Tower Deck (x: -37.8..-34.2, z: -37.8..-34.4, y = 8.4..11.7m)
-        Q(-36.0, 8.4, -36.1, 3.6, 3.3, 3.4, stoneDark, 'tank');
-        this._gables.push({ x0: -37.8, x1: -34.2, z0: -37.8, z1: -34.4, y: 11.7, rise: 1.3, mat: metal });
-
-        // Solid Stepped Staircases for Foundry:
-        // 1) South Street -> Foundry Roof (16 steps, riser = 0.35m, z: -16.5..-5.3, x: -18.0..-14.0)
-        const fndSouthSt = solidStair({
-          x0: -18.0, x1: -14.0, z0: -16.5, z1: -5.3, baseY: 0, topY: 5.6,
-          dir: '-z', steps: 16, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          id: 'fnd_s_st', footLow: true,
-        });
-        // 2) West Alley -> Foundry Roof (16 steps, riser = 0.35m, z: -32.2..-21.0, x: -39.6..-36.0)
-        Q(-37.8, 0, -18.75, 3.6, 5.6, 4.5, concrete, 'wall');
-        const fndWestSt = solidStair({
-          x0: -39.6, x1: -36.0, z0: -32.2, z1: -21.0, baseY: 0, topY: 5.6,
-          dir: '+z', steps: 16, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          cheekR: false, id: 'fnd_w_st', footLow: true,
-        });
-        // 3) Foundry Roof -> Water Tower Deck (8 steps, riser = 0.35m, z: -32.0..-26.4, x: -34.5..-30.5)
-        const fndTowSt = solidStair({
-          x0: -34.5, x1: -30.5, z0: -32.0, z1: -26.4, baseY: 5.6, topY: 8.4,
-          dir: '-z', steps: 8, mat: wood, cheekMat: stoneDark, supportY: 5.6,
-          id: 'fnd_tow_st', footLow: false,
-        });
-        // 4) Water Tower Deck (8.4m) -> North High Skybridge (7.7m): 2 solid steps at x: -30.0..-28.4
-        Q(-29.6, 0, -36.1, 0.8, 8.05, 3.8, stone, 'step');
-        Q(-28.8, 0, -36.1, 0.8, 7.70, 3.8, stone, 'step');
-
-        mark('fnd_s', -16.0, 5.6, -18.2, false);
-        mark('fnd_sw', -27.0, 5.6, -18.2, false);
-        mark('fnd_w', -34.0, 5.6, -18.75, false);
-        mark('fnd_e', -16.0, 5.6, -26.0, false);
-        mark('fnd_n', -25.0, 5.6, -31.5, false);
-        mark('fnd_tow', -32.0, 8.4, -35.8, false);
-        join(fndSouthSt.hi, 'fnd_s');
-        join('fnd_s', 'fnd_sw');
-        join('fnd_s', 'fnd_e');
-        join('fnd_e', 'fnd_n');
-        join('fnd_sw', 'fnd_w');
-        join('fnd_w', fndWestSt.hi);
-        join('fnd_w', fndTowSt.lo);
-        join('fnd_n', fndTowSt.lo);
-        join(fndTowSt.hi, 'fnd_tow');
-
-        // =====================================================================
-        // 5. NORTH HIGH MASONRY SKYBRIDGE (x: -28.4..14.0, z: -38.0..-34.2, y = 7.7m)
-        // =====================================================================
-        Q(-7.2, 7.0, -36.1, 42.4, 0.7, 3.8, concrete, 'bridge');
-        Q(-17.0, 0, -36.1, 2.8, 7.0, 3.8, stoneDark, 'wall');
-        Q(-2.0, 0, -36.1, 2.8, 7.0, 3.8, stoneDark, 'wall');
-        Q(-7.2, 7.7, -37.75, 42.4, 0.6, 0.5, trim, 'parapet');
-        Q(-7.2, 7.7, -34.45, 42.4, 0.6, 0.5, trim, 'parapet');
-
-        mark('sky_w', -25.0, 7.7, -36.1, false);
-        mark('sky_c', -7.2, 7.7, -36.1, false);
-        mark('sky_e', 8.0, 7.7, -36.1, false);
-        join('fnd_tow', 'sky_w', 'walk');
-        join('sky_w', 'sky_c');
-        join('sky_c', 'sky_e');
-
-        // =====================================================================
-        // 6. NORTHEAST BLOCK — BELLVIEW GRAND HOTEL (solid tiered masonry)
-        // =====================================================================
-        // Flush raised solid sidewalks (0.35m high)
-        Q(12.25, 0, -25.25, 2.5, 0.35, 17.5, concrete, 'walk');
-        Q(16.75, 0, -15.25, 6.5, 0.35, 2.5, concrete, 'walk');
-        Q(34.25, 0, -15.25, 7.5, 0.35, 2.5, concrete, 'walk');
-
-        // Tier 1 Hotel Podium (x: 13.5..38.0, z: -38.0..-16.5, top y = 4.2m)
-        Q(25.75, 0, -27.25, 24.5, 4.2, 21.5, stone, 'wall');
-        facadeRelief({
-          face: 'w', plane: 13.5, a0: -33.6, a1: -17.0, baseY: 0.35, topY: 3.85,
-          bays: 2, wallMat: stone, trimMat: trim, hasDoor: true, doorBay: 1,
-        });
-        facadeRelief({
-          face: 's', plane: -16.5, a0: 14.0, a1: 19.8, baseY: 0.35, topY: 3.85,
-          bays: 1, wallMat: stone, trimMat: trim, hasDoor: false,
-        });
-        parapet(13.5, -38.0, 38.0, -16.5, 4.2, 0.55, trim, [
-          { side: 's', a: 13.5, b: 18.0 },
-          { side: 's', a: 20.0, b: 31.0 },
-          { side: 'e', a: -38.0, b: -16.5 },
-          { side: 'w', a: -38.0, b: -24.0 },
-          { side: 'n', a: 13.5, b: 38.0 },
-        ]);
-
-        // Tier 2 Hotel Mid-Tower (set back 0.5m on West to x = 14.0 so upper relief rests on Podium!)
-        Q(24.0, 4.2, -31.0, 20.0, 3.5, 14.0, concrete, 'wall');
-        facadeRelief({
-          face: 'w', plane: 14.0, a0: -33.6, a1: -24.4, baseY: 4.2, topY: 7.35,
-          bays: 2, wallMat: concrete, trimMat: trim, hasDoor: false,
-        });
-        facadeRelief({
-          face: 's', plane: -24.0, a0: 18.2, a1: 33.4, baseY: 4.2, topY: 7.35,
-          bays: 2, wallMat: concrete, trimMat: trim, hasDoor: false,
-        });
-        parapet(14.0, -38.0, 34.0, -24.0, 7.7, 0.55, trim, [
-          { side: 'w', a: -38.0, b: -34.0 },
-          { side: 's', a: 14.0, b: 18.0 },
-          { side: 'e', a: -38.0, b: -30.0 },
-          { side: 'n', a: 20.0, b: 34.0 },
-        ]);
-
-        // Tier 3 Hotel Penthouse (x: 21.5..33.5, z: -38.0..-30.0, top y = 10.5m)
-        Q(27.5, 7.7, -34.0, 12.0, 2.8, 8.0, brick, 'wall');
-        parapet(21.5, -38.0, 33.5, -30.0, 10.5, 0.5, trim, [
-          { side: 'w', a: -34.0, b: -30.2 },
-          { side: 's', a: 25.0, b: 29.0 },
-        ]);
-        Q(30.2, 10.5, -35.8, 4.2, 1.15, 3.2, glass, 'skylight');
-        this._gables.push({ x0: 28.1, x1: 32.3, z0: -37.4, z1: -34.2, y: 11.65, rise: 1.1, mat: metal });
-
-        // Solid Stepped Staircases for Hotel:
-        // 1) South Street -> Tier 1 Podium (12 steps, riser = 0.35m, x: 20.0..24.8, z: -16.5..-8.1)
-        const htlSouthSt = solidStair({
-          x0: 20.0, x1: 24.8, z0: -16.5, z1: -8.1, baseY: 0, topY: 4.2,
-          dir: '-z', steps: 12, mat: stone, cheekMat: stoneDark, supportY: 0,
-          id: 'htl_s_st', footLow: true,
-        });
-        // 2) East Alley -> Tier 1 Podium (12 steps, riser = 0.35m, x: 38.0..46.4, z: -20.5..-16.5)
-        const htlEastSt = solidStair({
-          x0: 38.0, x1: 46.4, z0: -20.5, z1: -16.5, baseY: 0, topY: 4.2,
-          dir: '-x', steps: 12, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          id: 'htl_e_st', footLow: true,
-        });
-        // 3) Tier 1 -> Tier 2 West Stair (10 steps, riser = 0.35m, x: 14.0..17.8, z: -24.0..-17.0)
-        const htlT2W = solidStair({
-          x0: 14.0, x1: 17.8, z0: -24.0, z1: -17.0, baseY: 4.2, topY: 7.7,
-          dir: '-z', steps: 10, mat: wood, cheekMat: stoneDark, supportY: 4.2,
-          cheekL: false, id: 'htl_t2_w', footLow: false,
-        });
-        // 4) Tier 1 -> Tier 2 East Stair (10 steps, riser = 0.35m, x: 34.0..38.0, z: -30.0..-23.0)
-        Q(36.0, 4.2, -34.0, 4.0, 3.5, 8.0, concrete, 'wall');
-        const htlT2E = solidStair({
-          x0: 34.0, x1: 38.0, z0: -30.0, z1: -23.0, baseY: 4.2, topY: 7.7,
-          dir: '-z', steps: 10, mat: wood, cheekMat: stoneDark, supportY: 4.2,
-          cheekL: false, id: 'htl_t2_e', footLow: false,
-        });
-        // 5) Tier 2 -> Penthouse West Stair (8 steps, riser = 0.35m, x: 15.9..21.5, z: -33.5..-30.0)
-        const htlPentW = solidStair({
-          x0: 15.9, x1: 21.5, z0: -33.5, z1: -30.0, baseY: 7.7, topY: 10.5,
-          dir: '+x', steps: 8, mat: wood, cheekMat: stoneDark, supportY: 7.7,
-          id: 'htl_pent_w', footLow: false,
-        });
-        // 6) Tier 2 -> Penthouse South Stair (8 steps, riser = 0.35m, x: 25.2..28.8, z: -30.0..-24.4)
-        const htlPentS = solidStair({
-          x0: 25.2, x1: 28.8, z0: -30.0, z1: -24.4, baseY: 7.7, topY: 10.5,
-          dir: '-z', steps: 8, mat: wood, cheekMat: stoneDark, supportY: 7.7,
-          id: 'htl_pent_s', footLow: false,
-        });
-
-        mark('htl_t1_s', 28.0, 4.2, -18.5, false);
-        mark('htl_t1_w', 20.5, 4.2, -18.5, false);
-        mark('htl_t1_e', 36.0, 4.2, -18.5, false);
-        mark('htl_t2_nw', 16.0, 7.7, -36.1, false);
-        mark('htl_t2_sw', 16.0, 7.7, -26.5, false);
-        mark('htl_t2_s', 23.0, 7.7, -26.5, false);
-        mark('htl_t2_e', 36.0, 7.7, -34.0, false);
-        mark('htl_pent_c', 26.0, 10.5, -33.5, false);
-
-        join(htlSouthSt.hi, 'htl_t1_w');
-        join('htl_t1_w', 'htl_t1_s');
-        join('htl_t1_s', 'htl_t1_e');
-        join('htl_t1_e', htlEastSt.hi);
-        join('htl_t1_w', htlT2W.lo);
-        join(htlT2W.hi, 'htl_t2_sw');
-        join('htl_t1_e', htlT2E.lo);
-        join(htlT2E.hi, 'htl_t2_e');
-        join('htl_t2_e', 'htl_t2_s');
-        join('htl_t2_sw', 'htl_t2_s');
-        join('htl_t2_sw', 'htl_t2_nw');
-        join('htl_t2_nw', 'sky_e');
-        join('htl_t2_sw', htlPentW.lo);
-        join('htl_t2_nw', htlPentW.lo);
-        join(htlPentW.hi, 'htl_pent_c');
-        join('htl_t2_s', htlPentS.lo);
-        join(htlPentS.hi, 'htl_pent_c');
-
-        // =====================================================================
-        // 7. SOUTHEAST BLOCK — CIVIC DEPOT & SIGNAL BASTION (solid masonry)
-        // =====================================================================
-        // Flush raised solid sidewalks (0.35m high, cleanly clear of stairs & piers)
-        Q(12.25, 0, 17.1, 2.5, 0.35, 10.2, concrete, 'walk');
-        Q(12.25, 0, 30.1, 2.5, 0.35, 7.8, concrete, 'walk');
-        Q(19.5, 0, 10.75, 12.0, 0.35, 2.5, concrete, 'walk');
-        Q(34.25, 0, 10.75, 7.5, 0.35, 2.5, concrete, 'walk');
-
-        // Tier 1 Depot Bastion (completely solid masonry core; x: 13.5..38.0, z: 12.0..34.0, top y = 4.2m)
-        Q(25.75, 0, 23.0, 24.5, 4.2, 22.0, concrete, 'wall');
-        facadeRelief({
-          face: 'n', plane: 12.0, a0: 14.0, a1: 25.0, baseY: 0.35, topY: 3.85,
-          bays: 2, wallMat: concrete, trimMat: stoneDark, hasDoor: true, doorBay: 0,
-        });
-        facadeRelief({
-          face: 'w', plane: 13.5, a0: 27.0, a1: 33.6, baseY: 0.35, topY: 3.85,
-          bays: 1, wallMat: concrete, trimMat: stoneDark, hasDoor: false,
-        });
-        parapet(13.5, 12.0, 38.0, 34.0, 4.2, 0.55, trim, [
-          { side: 'w', a: 15.5, b: 26.8 },
-          { side: 'n', a: 25.5, b: 30.5 },
-          { side: 'e', a: 16.0, b: 34.0 },
-          { side: 's', a: 24.0, b: 38.0 },
-        ]);
-
-        // Tier 2 Signal Terrace (solid brick mass on 4.2m deck; x: 24.0..38.0, z: 22.0..34.0, top y = 7.0m)
-        Q(31.0, 4.2, 28.0, 14.0, 2.8, 12.0, brick, 'wall');
-        parapet(24.0, 22.0, 38.0, 34.0, 7.0, 0.55, stoneDark, [
-          { side: 'w', a: 26.0, b: 29.8 },
-          { side: 's', a: 27.5, b: 38.0 },
-          { side: 'e', a: 28.5, b: 34.0 },
-        ]);
-        // Solid Signal House Crown on SE corner + pitched gable
-        Q(35.5, 7.0, 31.2, 4.6, 3.5, 4.8, stone, 'wall');
-        this._gables.push({ x0: 33.2, x1: 37.8, z0: 28.8, z1: 33.6, y: 10.5, rise: 1.5, mat: brick });
-
-        // Solid Stepped Staircases for Depot:
-        // 1) West Boulevard -> Tier 1 Depot (12 steps, riser = 0.35m, x: 5.1..13.5, z: 22.2..26.2)
-        const depWestSt = solidStair({
-          x0: 5.1, x1: 13.5, z0: 22.2, z1: 26.2, baseY: 0, topY: 4.2,
-          dir: '+x', steps: 12, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          id: 'dep_w_st', footLow: true,
-        });
-        // 2) East Alley -> Tier 1 Depot (12 steps, riser = 0.35m, x: 38.0..46.4, z: 16.0..20.0)
-        const depEastSt = solidStair({
-          x0: 38.0, x1: 46.4, z0: 16.0, z1: 20.0, baseY: 0, topY: 4.2,
-          dir: '-x', steps: 12, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          id: 'dep_e_st', footLow: true,
-        });
-        // 3) Tier 1 -> Tier 2 Signal Terrace (8 steps, riser = 0.35m, x: 18.4..24.0, z: 26.0..29.6)
-        const depT2St = solidStair({
-          x0: 18.4, x1: 24.0, z0: 26.0, z1: 29.6, baseY: 4.2, topY: 7.0,
-          dir: '+x', steps: 8, mat: wood, cheekMat: stoneDark, supportY: 4.2,
-          id: 'dep_t2_st', footLow: false,
-        });
-        // 4) South L-Shaped Escape Stair from Tier 2 (7.0m) -> Solid Mid Landing (4.2m) -> Ground (0m)
-        const depEscHi = solidStair({
-          x0: 27.6, x1: 31.4, z0: 34.0, z1: 39.6, baseY: 4.2, topY: 7.0,
-          dir: '-z', steps: 8, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          id: 'dep_esc_hi', footLow: false,
-        });
-        Q(29.5, 0, 41.6, 3.8, 4.2, 4.0, concrete, 'wall');
-        const depEscLo = solidStair({
-          x0: 19.2, x1: 27.6, z0: 39.6, z1: 43.6, baseY: 0, topY: 4.2,
-          dir: '+x', steps: 12, mat: concrete, cheekMat: stoneDark, supportY: 0,
-          id: 'dep_esc_lo', footLow: true,
-        });
-
-        mark('dep_w', 15.5, 4.2, 24.2, false);
-        mark('dep_nw', 15.5, 4.2, 17.5, false);
-        mark('dep_n', 28.0, 4.2, 14.2, false);
-        mark('dep_e', 35.5, 4.2, 18.0, false);
-        mark('dep_t2_c', 29.0, 7.0, 27.5, false);
-        mark('dep_esc_land', 29.5, 4.2, 41.6, false);
-
-        join(depWestSt.hi, 'dep_w');
-        join('dep_w', 'dep_nw');
-        join('dep_nw', 'dep_n');
-        join('dep_n', 'dep_e');
-        join('dep_e', depEastSt.hi);
-        join('dep_w', depT2St.lo);
-        join(depT2St.hi, 'dep_t2_c');
-        join('dep_t2_c', depEscHi.hi);
-        join(depEscHi.lo, 'dep_esc_land');
-        join('dep_esc_land', depEscLo.hi);
-
-        // =====================================================================
-        // 8. CONNECTING SOLID BRIDGES (FULL 4-QUADRANT ROOFTOP CHASE RING)
-        // =====================================================================
-        // A) East Solid Viaduct Bridge (x: 25.5..30.5, z: -16.5..12.0, top y = 4.2m)
-        Q(28.0, 3.5, -2.25, 5.0, 0.7, 28.5, concrete, 'bridge');
-        Q(28.0, 0, -10.5, 5.0, 3.5, 2.4, stoneDark, 'wall');
-        Q(28.0, 0, 5.5, 5.0, 3.5, 2.4, stoneDark, 'wall');
-        Q(25.75, 4.2, -2.25, 0.5, 0.6, 28.5, trim, 'parapet');
-        Q(30.25, 4.2, -2.25, 0.5, 0.6, 28.5, trim, 'parapet');
-
-        mark('viaduct_c', 28.0, 4.2, -2.25, false);
-        join('htl_t1_s', 'viaduct_c');
-        join('viaduct_c', 'dep_n');
-
-        // B) West Solid Masonry Overpass (Foundry 5.6m <-> Cinema 6.3m via 2 solid abutment steps)
-        Q(-27.0, 4.9, -4.05, 5.0, 0.7, 24.9, concrete, 'bridge');
-        Q(-27.0, 0, -10.5, 5.0, 4.9, 2.4, stoneDark, 'wall');
-        Q(-27.0, 0, 3.5, 5.0, 4.9, 2.4, stoneDark, 'wall');
-        Q(-29.25, 5.6, -4.05, 0.5, 0.6, 24.9, trim, 'parapet');
-        Q(-24.75, 5.6, -4.05, 0.5, 0.6, 24.9, trim, 'parapet');
-        const westBrStep = solidStair({
-          x0: -29.5, x1: -24.5, z0: 8.4, z1: 10.0, baseY: 5.6, topY: 6.3,
-          dir: '+z', steps: 2, mat: stone, cheekMat: stoneDark, supportY: 0,
-          id: 'wbr_st', footLow: false,
-        });
-
-        mark('wbr_c', -27.0, 5.6, -5.0, false);
-        join('fnd_sw', 'wbr_c');
-        join('wbr_c', westBrStep.lo);
-        join(westBrStep.hi, 'cin_roof_c');
-
-        // C) South Boulevard Broken Parkour Skywalk (SW Terrace 3.85m <-> SE Depot 4.2m)
-        // Massive solid masonry piers (zero skinny posts, two 2.6m parkour jump gaps!)
-        Q(-9.0, 3.15, 17.5, 9.0, 0.7, 4.0, concrete, 'bridge');
-        Q(-6.0, 0, 17.5, 3.0, 3.15, 4.0, stoneDark, 'wall');
-        Q(-9.0, 3.85, 15.75, 9.0, 0.55, 0.5, trim, 'parapet');
-        Q(-9.0, 3.85, 19.25, 9.0, 0.55, 0.5, trim, 'parapet');
-
-        Q(0, 0, 17.5, 3.8, 4.0, 4.0, stone, 'wall');
-
-        Q(9.0, 3.5, 17.5, 9.0, 0.7, 4.0, concrete, 'bridge');
-        Q(6.0, 0, 17.5, 3.0, 3.5, 4.0, stoneDark, 'wall');
-        Q(9.0, 4.2, 15.75, 9.0, 0.55, 0.5, trim, 'parapet');
-        Q(9.0, 4.2, 19.25, 9.0, 0.55, 0.5, trim, 'parapet');
-
-        mark('skyw_w', -6.0, 3.85, 17.5, false);
-        mark('skyw_c', 0, 4.0, 17.5, false);
-        mark('skyw_e', 6.0, 4.2, 17.5, false);
-        join('cin_ter_mid', 'skyw_w');
-        join('skyw_w', 'skyw_c', 'jump');
-        join('skyw_c', 'skyw_e', 'jump');
-        join('skyw_e', 'dep_nw');
-
-        // =====================================================================
-        // 9. GROUNDED STREET PROPS (abandoned cars & concrete barriers)
-        // =====================================================================
-        addCar(-7.0, 0, 31.0, false);
-        addCar(7.0, 0, -24.0, false);
-        addCar(-18.5, 0, -1.5, true);
-        addCar(18.5, 0, 0.5, true);
-
-        addBarrier(-5.5, 0, 38.5, true);
-        addBarrier(6.5, 0, 38.5, true);
-        addBarrier(-44.0, 0, -5.0, false);
-        addBarrier(44.0, 0, -5.0, false);
-
-        // =====================================================================
-        // 10. POWER-UP SPAWNS (14 grounded & elevated picks) & BATCH FLUSH
-        // =====================================================================
-        const picks = [
-          [0, 0.2, 12.2],         // South Boulevard near spawn
-          [0, 1.25, -3.4],        // Central Civic Fountain basin rim
-          [-7.0, 0.2, -16.0],     // North-West Boulevard
-          [7.0, 0.2, -5.0],       // East Avenue approach
-          [-43.0, 0.2, 12.0],     // West Perimeter Alley
-          [43.0, 0.2, 28.0],      // East Perimeter Alley
-          [-15.75, 3.95, 24.0],   // Rialto Cinema East Terrace
-          [-27.0, 6.4, 15.5],     // Rialto Cinema Main Roof
-          [-29.5, 9.2, 27.0],     // Rialto Cinema Projection Penthouse
-          [-32.0, 8.5, -35.8],    // Foundry Water Tower Deck
-          [-7.2, 7.8, -36.1],     // North High Masonry Skybridge
-          [26.0, 10.6, -33.5],    // Bellview Hotel Penthouse
-          [28.0, 4.3, -2.25],     // East Solid Viaduct Bridge
-          [29.0, 7.1, 27.5],      // Southeast Signal Terrace
-        ];
-        this.powerUpSpawns.length = 0;
-        for (const [x, y, z] of picks) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
-
-        this._flushQueued();
-        this._flushRampBatches();
-        this._batchRamps = false;
-      }
       loadMap(id, seed = 1) {
-        const known = ['castle', 'city'];
+        const known = ['castle'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', city: 'Abandoned City' };
+        const names = { castle: 'Haunted Castle' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -5127,7 +4291,6 @@
           this._buildPowerUpSpawns();
           return true;
         }
-        this._buildAbandonedCity();
         return true;
       }
 
@@ -6630,7 +5793,6 @@
         this.edgePenalties = new Map();
         this._buildGroundNavGrid();
         if (mode === 'castle') this._buildParkourGraph();
-        else if (mode === 'city') this._buildCityParkour();
         else this._buildAutoParkour();
         this._stitchAutoDrops();
       }
@@ -6654,19 +5816,6 @@
       }
 
 
-      _buildCityParkour() {
-        const nodes = world.cityNodes || [];
-        const edges = world.cityEdges || [];
-        for (const n of nodes) this.addNode(n.id, n.x, n.y, n.z);
-        for (const e of edges) {
-          if (!this.nodeMap.get(e[0]) || !this.nodeMap.get(e[1])) continue;
-          this.addEdge(e[0], e[1], e[2] || 'walk', true);
-        }
-        for (const n of nodes) {
-          if (!n.foot) continue;
-          this._stitchToGround(n.id, 8, 4, 'walk', true);
-        }
-      }
 
       _buildAutoParkour() {
         const step = 2.6;
@@ -7411,6 +6560,7 @@
         this._pendingGoalTime = 0;
         this._lastPlayerVel = new THREE.Vector3();
         this._swarmLeader = null;
+        this._swarmSlot = 0;
 
         // Multi-tier anti-stuck watchdog & trajectory-guided jumping
         this.stuckTimer = 0;
@@ -7517,8 +6667,32 @@
             const pv = this._lastPlayerVel;
             const pSpeed = Math.hypot(pv.x, pv.z);
             if (pSpeed > 1.5) {
-              const lead = THREE.MathUtils.clamp(dLead / Math.max(3, this.getEffectiveSpeed()), 0.35, 1.5) * 0.9;
-              goalPos = new THREE.Vector3(playerPos.x + pv.x * lead, playerPos.y, playerPos.z + pv.z * lead);
+              // Wolf pack: the leader drives the player from behind while
+              // each secondary holds an angular slot around the player's
+              // heading, funneling him toward the kill point ahead of his
+              // run. Slot 0 is the point wolf and sprints straight to the
+              // kill point; the rest take front-quarter and flank slots
+              // that rotate with the player's heading. Inside 6 m this
+              // branch no longer applies and the bot simply pounces.
+              const hx = pv.x / pSpeed;
+              const hz = pv.z / pSpeed;
+              const slot = this._swarmSlot || 0;
+              if (slot === 0) {
+                const killD = THREE.MathUtils.clamp(pSpeed * 2.0 + 4, 5, 16);
+                goalPos = new THREE.Vector3(playerPos.x + hx * killD, playerPos.y, playerPos.z + hz * killD);
+              } else {
+                const angles = [0.96, -0.96, 2.0, -2.0, 2.8, -2.8];
+                const ai = (slot - 1) % angles.length;
+                const ang = angles[ai];
+                const rad = THREE.MathUtils.clamp(dLead * 0.55, 5, 11) + Math.floor((slot - 1) / angles.length) * 3;
+                const ca = Math.cos(ang);
+                const sa = Math.sin(ang);
+                goalPos = new THREE.Vector3(
+                  playerPos.x + (hx * ca - hz * sa) * rad,
+                  playerPos.y,
+                  playerPos.z + (hx * sa + hz * ca) * rad
+                );
+              }
             }
             const lp = leader.path;
             const li = leader.pathIndex || 0;
@@ -7837,8 +7011,28 @@
         const dropY = this.position.y - playerPos.y;
         if (dropY < 1.1) return false;
         const hDist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
-        if (hDist > 12 || hDist < 0.8) return false;
-        return this.navGraph._isDropClear(this.position, playerPos);
+        if (hDist > 18 || hDist < 0.8) return false;
+        // Judge the fall from the ledge, not from wherever we happen to
+        // stand: probe toward the player for the first point where the
+        // ground falls away, then run the arc-clearance check from that
+        // edge. Checking from the bot's feet let the building's own upper
+        // tiers and parapets veto dives that were perfectly clear from
+        // the edge itself.
+        const ux = (playerPos.x - this.position.x) / hDist;
+        const uz = (playerPos.z - this.position.z) / hDist;
+        let edgePos = null;
+        const steps = Math.ceil(hDist / 0.6);
+        for (let i = 1; i <= steps; i++) {
+          const px = this.position.x + ux * i * 0.6;
+          const pz = this.position.z + uz * i * 0.6;
+          const gy = this.physics.getGroundHeightBelow(px, pz, this.position.y + 0.45, 0.18);
+          if (this.position.y - gy > 1.0) {
+            edgePos = { x: px - ux * 0.6, y: this.position.y, z: pz - uz * 0.6 };
+            break;
+          }
+        }
+        if (!edgePos) return false;
+        return this.navGraph._isDropClear(edgePos, playerPos);
       }
 
       stepPhysics(dt, playerPos, playerVel) {
@@ -11674,6 +10868,7 @@
               }
             } else {
               chaser.stepPhysics(subDt, controller.position, controller.velocity);
+              for (let s = 0; s < secondaryChasers.length; s++) secondaryChasers[s]._swarmSlot = s;
               for (const sec of secondaryChasers) {
                 sec._swarmLeader = chaser;
                 sec.stepPhysics(subDt, controller.position, controller.velocity);
