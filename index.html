@@ -6936,9 +6936,17 @@
 
         // Initial horizontal velocity includes initial lateral bow derivative (4 * latOffset / tFlight)
         const latVel = (4 * traj.latOffset) / Math.max(0.25, traj.tFlight);
+        // Preserve the run-up: a player holds forward through a jump and
+        // keeps his sprint speed, but the solver's speed for a short vault
+        // target is a slow lob (~1.5 m/s). Overwriting a full-speed charge
+        // with that lob left the bot rising beside a ledge with no forward
+        // travel, dropping back on the same side forever. Never launch
+        // slower than the forward speed we already have toward the target.
+        const curAlong = this.velocity.x * traj.fx + this.velocity.z * traj.fz;
+        const hSpeed = Math.max(traj.reqSpeed, Math.min(curAlong, 16.5));
         if (dist > 0.05) {
-          this.velocity.x = traj.fx * traj.reqSpeed + traj.px * latVel;
-          this.velocity.z = traj.fz * traj.reqSpeed + traj.pz * latVel;
+          this.velocity.x = traj.fx * hSpeed + traj.px * latVel;
+          this.velocity.z = traj.fz * hSpeed + traj.pz * latVel;
         }
         this.velocity.y = traj.vy;
         this.grounded = false;
@@ -6949,6 +6957,7 @@
           target: this.activeJumpTarget.clone(),
           tElapsed: 0,
           tTotal: traj.tFlight,
+          hSpeed,
           latOffset: traj.latOffset,
           px: traj.px,
           pz: traj.pz,
@@ -7249,7 +7258,13 @@
             const maxAirSpd = Math.min(16.5, Math.max(this.getEffectiveSpeed() * 1.24, 10.6));
 
             if (toAimDist > 0.04) {
-              const reqSpd = THREE.MathUtils.clamp(jd / Math.max(0.12, tRem), 2.2, maxAirSpd);
+              let reqSpd = THREE.MathUtils.clamp(jd / Math.max(0.12, tRem), 2.2, maxAirSpd);
+              // Jump-up in progress: like a player holding forward, keep at
+              // least the takeoff speed until we are level with the target,
+              // so clearing the lip converts straight into forward travel.
+              if (aj.target.y > aj.start.y + 0.3 && this.position.y < aj.target.y - 0.1 && aj.hSpeed) {
+                reqSpd = Math.max(reqSpd, Math.min(aj.hSpeed, maxAirSpd));
+              }
               const airRate = 1 - Math.exp(-14.0 * dt);
               this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, (toAimX / toAimDist) * reqSpd, airRate);
               this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, (toAimZ / toAimDist) * reqSpd, airRate);
