@@ -21,6 +21,11 @@
       "file": "nextbot_biggie_cheese.webp"
     },
     {
+      "id": "nextbot_bomboclat_wallahi.webp",
+      "name": "Nextbot Bomboclat Wallahi",
+      "file": "nextbot_bomboclat_wallahi.webp"
+    },
+    {
       "id": "nextbot_brown_chewing_gum.webp",
       "name": "Nextbot Brown Chewing Gum",
       "file": "nextbot_brown_chewing_gum.webp"
@@ -81,6 +86,11 @@
       "file": "nextbot_glowface.png"
     },
     {
+      "id": "nextbot_granny.webp",
+      "name": "Nextbot Granny",
+      "file": "nextbot_granny.webp"
+    },
+    {
       "id": "nextbot_grillz.png",
       "name": "Nextbot Grillz",
       "file": "nextbot_grillz.png"
@@ -91,6 +101,11 @@
       "file": "nextbot_grizzly_bear.webp"
     },
     {
+      "id": "nextbot_grug.webp",
+      "name": "Nextbot Grug",
+      "file": "nextbot_grug.webp"
+    },
+    {
       "id": "nextbot_guinea_pig_face.webp",
       "name": "Nextbot Guinea Pig Face",
       "file": "nextbot_guinea_pig_face.webp"
@@ -99,6 +114,11 @@
       "id": "nextbot_homelander.webp",
       "name": "Nextbot Homelander",
       "file": "nextbot_homelander.webp"
+    },
+    {
+      "id": "nextbot_hulk_hogan.webp",
+      "name": "Nextbot Hulk Hogan",
+      "file": "nextbot_hulk_hogan.webp"
     },
     {
       "id": "nextbot_jersey52.png",
@@ -121,6 +141,16 @@
       "file": "nextbot_john_pork.webp"
     },
     {
+      "id": "nextbot_john_wick.webp",
+      "name": "Nextbot John Wick",
+      "file": "nextbot_john_wick.webp"
+    },
+    {
+      "id": "nextbot_juan.webp",
+      "name": "Nextbot Juan",
+      "file": "nextbot_juan.webp"
+    },
+    {
       "id": "nextbot_kanye.png",
       "name": "Nextbot Kanye",
       "file": "nextbot_kanye.png"
@@ -129,6 +159,11 @@
       "id": "nextbot_keys_keys_keys.webp",
       "name": "Nextbot Keys Keys Keys",
       "file": "nextbot_keys_keys_keys.webp"
+    },
+    {
+      "id": "nextbot_lightning_mcqueen.webp",
+      "name": "Nextbot Lightning McQueen",
+      "file": "nextbot_lightning_mcqueen.webp"
     },
     {
       "id": "nextbot_lospollos_hamster.webp",
@@ -221,6 +256,11 @@
       "file": "nextbot_saul_goodman.webp"
     },
     {
+      "id": "nextbot_senator_armstrong.gif",
+      "name": "Nextbot Senator Armstrong",
+      "file": "nextbot_senator_armstrong.gif"
+    },
+    {
       "id": "nextbot_shrek.webp",
       "name": "Nextbot Shrek",
       "file": "nextbot_shrek.webp"
@@ -249,6 +289,11 @@
       "id": "nextbot_superman.webp",
       "name": "Nextbot Superman",
       "file": "nextbot_superman.webp"
+    },
+    {
+      "id": "nextbot_t_rex.webp",
+      "name": "Nextbot T-Rex",
+      "file": "nextbot_t_rex.webp"
     },
     {
       "id": "nextbot_talking_ben.webp",
@@ -328,6 +373,11 @@
       "file": "nextbot_biggie_cheese.mp3"
     },
     {
+      "id": "nextbot_bomboclat_wallahi.mp3",
+      "name": "Nextbot Bomboclat Wallahi",
+      "file": "nextbot_bomboclat_wallahi.mp3"
+    },
+    {
       "id": "nextbot_brown_chewing_gum.mp3",
       "name": "Nextbot Brown Chewing Gum",
       "file": "nextbot_brown_chewing_gum.mp3"
@@ -388,6 +438,11 @@
       "file": "nextbot_glowface.mp3"
     },
     {
+      "id": "nextbot_granny.mp3",
+      "name": "Nextbot Granny",
+      "file": "nextbot_granny.mp3"
+    },
+    {
       "id": "nextbot_grillz.mp3",
       "name": "Nextbot Grillz",
       "file": "nextbot_grillz.mp3"
@@ -398,6 +453,11 @@
       "file": "nextbot_grizzly_bear.mp3"
     },
     {
+      "id": "nextbot_grug.mp3",
+      "name": "Nextbot Grug",
+      "file": "nextbot_grug.mp3"
+    },
+    {
       "id": "nextbot_guinea_pig_face.mp3",
       "name": "Nextbot Guinea Pig Face",
       "file": "nextbot_guinea_pig_face.mp3"
@@ -406,6 +466,11 @@
       "id": "nextbot_homelander.mp3",
       "name": "Nextbot Homelander",
       "file": "nextbot_homelander.mp3"
+    },
+    {
+      "id": "nextbot_hulk_hogan.mp3",
+      "name": "Nextbot Hulk Hogan",
+      "file": "nextbot_hulk_hogan.mp3"
     },
     {
       "id": "nextbot_jersey52.mp3",
@@ -428,9 +493,24 @@
       "file": "nextbot_john_pork.mp3"
     },
     {
+      "id": "nextbot_john_wick.mp3",
+      "name": "Nextbot John Wick",
+      "file": "nextbot_john_wick.mp3"
+    },
+    {
+      "id": "nextbot_juan.mp3",
+      "name": "Nextbot Juan",
+      "file": "nextbot_juan.mp3"
+    },
+    {
       "id": "nextbot_keys_keys_keys.mp3",
       "name": "Nextbot Keys Keys Keys",
       "file": "nextbot_keys_keys_keys.mp3"
+    },
+    {
+      "id": "nextbot_lightning_mcqueen.mp3",
+      "name": "Nextbot Lightning Mcqueen",
+      "file": "nextbot_lightning_mcqueen.mp3"
     },
     {
       "id": "nextbot_lospollos_hamster.mp3",
@@ -523,6 +603,11 @@
       "file": "nextbot_saul_goodman.mp3"
     },
     {
+      "id": "nextbot_senator_armstrong.mp3",
+      "name": "Nextbot Senator Armstrong",
+      "file": "nextbot_senator_armstrong.mp3"
+    },
+    {
       "id": "nextbot_shrek.mp3",
       "name": "Nextbot Shrek",
       "file": "nextbot_shrek.mp3"
@@ -551,6 +636,11 @@
       "id": "nextbot_superman.mp3",
       "name": "Nextbot Superman",
       "file": "nextbot_superman.mp3"
+    },
+    {
+      "id": "nextbot_t_rex.mp3",
+      "name": "Nextbot T Rex",
+      "file": "nextbot_t_rex.mp3"
     },
     {
       "id": "nextbot_talking_ben.mp3",
