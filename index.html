@@ -1993,6 +1993,7 @@
     <div class="map-picker" id="map-picker" role="group" aria-label="Map">
       <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
       <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
+      <button class="map-btn" type="button" data-map="foundry" aria-pressed="false">The Foundry</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
@@ -2187,7 +2188,7 @@
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
 
-    const MAP_IDS = ['castle'];
+    const MAP_IDS = ['castle', 'foundry'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -4274,12 +4275,682 @@
         }, 0xffffff, 1, height);
       }
 
+_buildNewMap() {
+  this._batchRamps = true;
+  this.cityNodes = [];
+  this.cityEdges = [];
+  this.powerUpSpawns.length = 0;
+
+  // Palette: weathered industrial materials with vertex-color AO + normal maps
+  const mAsphalt = this._cityMat('asphalt');
+  const mConcrete = this._cityMat('concrete');
+  const mBrick = this._cityMat('brick');
+  const mMetal = this._cityMat('metal');
+  const mGlass = this._cityMat('glass');
+  const mAwning = this._cityMat('awning');
+  const mTrim = this._cityMat('trim');
+  const mSign = this._cityMat('sign');
+  const mCar = this._cityMat('car');
+
+  // Local helpers (strictly flush, zero interpenetration, minimum >= 0.3m)
+  const box = (cx, baseY, cz, w, h, d, mat, kind = 'solid', extra = null) => {
+    this._queueBox(cx, baseY, cz, w, h, d, mat, kind, extra);
+  };
+  const span = (x0, x1, y0, y1, z0, z1, mat, kind = 'solid', extra = null) => {
+    this._queueBox(
+      (x0 + x1) * 0.5,
+      y0,
+      (z0 + z1) * 0.5,
+      x1 - x0,
+      y1 - y0,
+      z1 - z0,
+      mat,
+      kind,
+      extra
+    );
+  };
+  const ramp = (x0, x1, z0, z1, baseY, topY, dir, mat) => {
+    this._addWedgeRamp(x0, x1, z0, z1, baseY, topY, dir, mat);
+  };
+  const opening = (x0, x1, z0, z1) => {
+    if (!this._openings) this._openings = [];
+    this._openings.push({ x0, x1, z0, z1 });
+  };
+  const node = (id, x, y, z, foot = false) => {
+    this.cityNodes.push({ id, x, y, z, foot });
+  };
+  const edge = (a, b, type = 'walk') => {
+    this.cityEdges.push([a, b, type]);
+  };
+  const powerup = (x, y, z) => {
+    this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+  };
+
+  // =========================================================================
+  // 0. ARENA FLOOR & CONTINUOUS ENCLOSING PERIMETER WALLS (100x100m, ±50)
+  // =========================================================================
+  box(0, -1.0, 0, 100, 1.0, 100, mAsphalt, 'solid');
+
+  // Thick, tall enclosing factory perimeter walls (height 18m, cannot escape)
+  const wallH = 18.0;
+  span(-51.0, 51.0, 0, wallH, -51.0, -50.0, mConcrete, 'perimeter');
+  span(-51.0, 51.0, 0, wallH, 50.0, 51.0, mConcrete, 'perimeter');
+  span(-51.0, -50.0, 0, wallH, -50.0, 50.0, mConcrete, 'perimeter');
+  span(50.0, 51.0, 0, wallH, -50.0, 50.0, mConcrete, 'perimeter');
+
+  // Heavy perimeter buttress pilasters every 10m (flush against inner wall face)
+  for (let i = -45; i <= 45; i += 10) {
+    span(i - 0.6, i + 0.6, 0, 19.0, -50.0, -49.0, mTrim, 'perimeter');
+    span(i - 0.6, i + 0.6, 0, 19.0, 49.0, 50.0, mTrim, 'perimeter');
+    span(-50.0, -49.0, 0, 19.0, i - 0.6, i + 0.6, mTrim, 'perimeter');
+    span(49.0, 50.0, 0, 19.0, i - 0.6, i + 0.6, mTrim, 'perimeter');
+  }
+
+  // Perimeter wall lanterns
+  for (const off of [-30, 0, 30]) {
+    this._addWallLantern(off, 5.6, -50.0, 0, 1);
+    this._addWallLantern(off, 5.6, 50.0, 0, -1);
+    this._addWallLantern(-50.0, 5.6, off, 1, 0);
+    this._addWallLantern(50.0, 5.6, off, -1, 0);
+  }
+
+  // =========================================================================
+  // 1. CENTRAL BLAST FURNACE HALL (x: -14..14, z: -18..4)
+  // Open-sided double-height industrial nave with interior mezzanine (y=4.0),
+  // twin smelters, upper furnace catwalk (y=7.2), gabled steel roof (y=12),
+  // and twin brick foundry smokestacks rising to y=17.5m.
+  // =========================================================================
+  // 4 corner brick towers (0 -> 11.2m)
+  span(-14.0, -11.0, 0, 11.2, -18.0, -15.0, mBrick, 'wall');
+  span(11.0, 14.0, 0, 11.2, -18.0, -15.0, mBrick, 'wall');
+  span(-14.0, -11.0, 0, 11.2, 1.0, 4.0, mBrick, 'wall');
+  span(11.0, 14.0, 0, 11.2, 1.0, 4.0, mBrick, 'wall');
+
+  // Mid-side structural piers (0 -> 11.2m), leaving wide 5m-8m archways on all 4 sides
+  span(-14.0, -12.0, 0, 11.2, -8.0, -6.0, mBrick, 'wall');
+  span(12.0, 14.0, 0, 11.2, -8.0, -6.0, mBrick, 'wall');
+  span(-6.0, -4.0, 0, 11.2, -18.0, -16.0, mBrick, 'wall');
+  span(4.0, 6.0, 0, 11.2, -18.0, -16.0, mBrick, 'wall');
+  span(-6.0, -4.0, 0, 11.2, 2.0, 4.0, mBrick, 'wall');
+  span(4.0, 6.0, 0, 11.2, 2.0, 4.0, mBrick, 'wall');
+
+  opening(-4.0, 4.0, 2.0, 4.0);
+  opening(-4.0, 4.0, -18.0, -16.0);
+  opening(-14.0, -12.0, -15.0, -8.0);
+  opening(12.0, 14.0, -6.0, 1.0);
+
+  // High roof ring beams resting on the 11.2m piers (y = 11.2 -> 12.0m)
+  span(-14.0, 14.0, 11.2, 12.0, -18.0, -15.0, mTrim, 'solid');
+  span(-14.0, 14.0, 11.2, 12.0, 1.0, 4.0, mTrim, 'solid');
+  span(-14.0, -11.0, 11.2, 12.0, -15.0, 1.0, mTrim, 'solid');
+  span(11.0, 14.0, 11.2, 12.0, -15.0, 1.0, mTrim, 'solid');
+  // Grand gabled steel roof prism over the Furnace Hall
+  this._gables.push({ x0: -14.2, x1: 14.2, z0: -18.2, z1: 4.2, y: 12.0, rise: 3.4, mat: mMetal });
+
+  // Twin Iconic Foundry Smokestacks rising above the North corner towers (12.0 -> 17.5m)
+  for (const sx of [-12.5, 12.5]) {
+    box(sx, 12.0, -16.5, 2.4, 3.2, 2.4, mBrick, 'solid');
+    box(sx, 15.2, -16.5, 2.6, 0.5, 2.6, mSign, 'solid');
+    box(sx, 15.7, -16.5, 2.0, 1.8, 2.0, mMetal, 'solid');
+  }
+
+  // Interior Mezzanine Catwalk Ring (top y = 4.0m, slab 3.5..4.0m)
+  span(-11.0, -8.0, 3.5, 4.0, -15.0, 1.0, mMetal, 'solid');
+  span(8.0, 11.0, 3.5, 4.0, -15.0, 1.0, mMetal, 'solid');
+  span(-8.0, 8.0, 3.5, 4.0, -15.0, -12.0, mMetal, 'solid');
+  span(-8.0, 8.0, 3.5, 4.0, -2.0, 1.0, mMetal, 'solid');
+  // Mezzanine support columns (0 -> 3.5m)
+  for (const [cx, cz] of [
+    [-9.5, -13.5], [-9.5, -0.5],
+    [9.5, -13.5], [9.5, -0.5],
+    [-5.0, -13.5], [5.0, -13.5],
+    [-5.0, -0.5], [5.0, -0.5],
+  ]) {
+    box(cx, 0, cz, 0.8, 3.5, 0.8, mConcrete, 'solid');
+  }
+
+  // Exterior Access Ramps up to the Mezzanine (0 -> 4.0m)
+  ramp(-19.0, -11.0, -5.0, -2.0, 0, 4.0, '+x', mMetal);   // West side -> West mezzanine
+  ramp(11.0, 19.0, -12.0, -9.0, 0, 4.0, '-x', mMetal);    // East side -> East mezzanine
+
+  // Twin Central Blast Furnace Smelters (leaving a 4.4m central sprint aisle x: -2.2..2.2)
+  span(-6.0, -2.2, 0, 3.6, -9.0, -5.0, mBrick, 'solid');
+  span(-5.6, -2.6, 3.6, 6.7, -8.5, -5.5, mMetal, 'solid');
+  span(2.2, 6.0, 0, 3.6, -9.0, -5.0, mBrick, 'solid');
+  span(2.6, 5.6, 3.6, 6.7, -8.5, -5.5, mMetal, 'solid');
+
+  // Upper Furnace Catwalk spanning over both smelters (top y = 7.2m, slab 6.7..7.2m)
+  span(-11.0, 11.0, 6.7, 7.2, -8.5, -5.5, mMetal, 'solid');
+  box(-9.8, 4.0, -7.0, 0.8, 2.7, 0.8, mConcrete, 'solid');
+  box(9.8, 4.0, -7.0, 0.8, 2.7, 0.8, mConcrete, 'solid');
+
+  // Interior Ramps from Mezzanine (4.0m) -> Upper Furnace Catwalk (7.2m)
+  ramp(-10.8, -8.2, -13.5, -8.5, 4.0, 7.2, '+z', mSign);  // West mezzanine climbs south
+  ramp(8.2, 10.8, -5.5, -0.5, 4.0, 7.2, '-z', mSign);     // East mezzanine climbs north
+
+  // Furnace Hall interior wall lanterns
+  this._addWallLantern(-11.0, 3.4, -15.0, 1, 0);
+  this._addWallLantern(11.0, 3.4, 1.0, -1, 0);
+
+  // =========================================================================
+  // 2. OVERHEAD GANTRY CRANE SKYBRIDGE (x: -22..26, z: 6..9, top y = 7.2m)
+  // Frames the South Plaza right in front of player spawn (0, 0, 10).
+  // =========================================================================
+  span(-22.0, 26.0, 6.7, 7.2, 6.0, 9.0, mMetal, 'solid');
+  // Support legs (0 -> 6.7m) placed cleanly outside the spawn plaza
+  span(-22.0, -20.4, 0, 6.7, 6.0, 9.0, mConcrete, 'solid');
+  span(-11.0, -9.6, 0, 6.7, 6.0, 9.0, mConcrete, 'solid');
+  span(9.6, 11.0, 0, 6.7, 6.0, 9.0, mConcrete, 'solid');
+  span(24.4, 26.0, 0, 6.7, 6.0, 9.0, mConcrete, 'solid');
+
+  // Safety-yellow gantry side girder curbs (y = 7.2 -> 7.9m) with wide jump-off gaps
+  span(-21.5, -5.0, 7.2, 7.9, 6.0, 6.4, mSign, 'parapet');
+  span(5.0, 22.5, 7.2, 7.9, 6.0, 6.4, mSign, 'parapet');
+  span(-21.5, -5.0, 7.2, 7.9, 8.6, 9.0, mSign, 'parapet');
+  span(5.0, 25.5, 7.2, 7.9, 8.6, 9.0, mSign, 'parapet');
+
+  // Crane Operator Control Cab perched on south edge of center span (y = 7.2 -> 9.8m)
+  span(-3.0, 3.0, 7.2, 9.4, 8.2, 9.0, mGlass, 'solid');
+  span(-3.2, 3.2, 9.4, 9.8, 8.0, 9.2, mSign, 'solid');
+
+  // North-South Connector Bridge: Furnace Upper Catwalk (z=-5.5) -> Gantry Crane (z=6.0)
+  span(-1.6, 1.6, 6.7, 7.2, -5.5, 6.0, mMetal, 'solid');
+  // Support column set at south rim of South Mezzanine (z=0.15..0.95), keeping z=-2..0.1 clear
+  box(0, 4.0, 0.55, 0.8, 2.7, 0.8, mConcrete, 'solid');
+
+  // =========================================================================
+  // 3. WEST ROLLING MILL & SHIPPING BAY (x: -40..-24, z: -16..16)
+  // Full 3D factory hall with interior ground lanes, central elevated machinery
+  // deck (y = 3.2m), walkable roof (y = 6.4m), and sawtooth skylights.
+  // =========================================================================
+  // East wall (x: -25.2..-24.0, 0..6.0m) with 2 wide 6m loading bays (z: -11..-5 & 5..11)
+  span(-25.2, -24.0, 0, 6.0, -16.0, -11.0, mBrick, 'wall');
+  span(-25.2, -24.0, 0, 6.0, -5.0, 5.0, mBrick, 'wall');
+  span(-25.2, -24.0, 0, 6.0, 11.0, 16.0, mBrick, 'wall');
+  // West wall (x: -40.0..-38.8, 0..6.0m) matching East loading bays
+  span(-40.0, -38.8, 0, 6.0, -16.0, -11.0, mBrick, 'wall');
+  span(-40.0, -38.8, 0, 6.0, -5.0, 5.0, mBrick, 'wall');
+  span(-40.0, -38.8, 0, 6.0, 11.0, 16.0, mBrick, 'wall');
+  // North & South walls with 6m wide central portals (x: -35..-29)
+  span(-38.8, -35.0, 0, 6.0, -16.0, -14.8, mBrick, 'wall');
+  span(-29.0, -25.2, 0, 6.0, -16.0, -14.8, mBrick, 'wall');
+  span(-38.8, -35.0, 0, 6.0, 14.8, 16.0, mBrick, 'wall');
+  span(-29.0, -25.2, 0, 6.0, 14.8, 16.0, mBrick, 'wall');
+
+  opening(-35.0, -29.0, -16.0, -14.8);
+  opening(-35.0, -29.0, 14.8, 16.0);
+  opening(-25.2, -24.0, -11.0, -5.0);
+  opening(-25.2, -24.0, 5.0, 11.0);
+  opening(-40.0, -38.8, -11.0, -5.0);
+  opening(-40.0, -38.8, 5.0, 11.0);
+
+  // Full Walkable Mill Roof Slab (top y = 6.4m, slab 6.0..6.4m)
+  span(-40.0, -24.0, 6.0, 6.4, -16.0, 16.0, mConcrete, 'solid');
+  // Twin Sawtooth Skylight Housings on Mill Roof
+  span(-34.5, -29.5, 6.4, 8.0, -10.5, -6.5, mGlass, 'solid');
+  this._gables.push({ x0: -34.6, x1: -29.4, z0: -10.6, z1: -6.4, y: 8.0, rise: 1.4, mat: mMetal });
+  span(-34.5, -29.5, 6.4, 8.0, 6.5, 10.5, mGlass, 'solid');
+  this._gables.push({ x0: -34.6, x1: -29.4, z0: 6.4, z1: 10.6, y: 8.0, rise: 1.4, mat: mMetal });
+
+  // Interior Machinery Deck inside West Mill (x: -34.5..-29.5, z: -4..4, top y = 3.2m)
+  span(-34.5, -29.5, 0, 3.2, -4.0, 4.0, mMetal, 'solid');
+  ramp(-34.0, -30.0, 4.0, 10.5, 0, 3.2, '-z', mConcrete);
+  ramp(-34.0, -30.0, -10.5, -4.0, 0, 3.2, '+z', mConcrete);
+
+  // Exterior West Roof Ramp (x: -43.5..-40.0): climbs +z from z=-2..12 -> SW Roof Balcony (z=12..16)
+  span(-43.5, -40.0, 0, 6.4, 12.0, 16.0, mConcrete, 'solid');
+  ramp(-43.5, -40.0, -2.0, 12.0, 0, 6.4, '+z', mMetal);
+
+  // Overhead Pipe Archways framing the West Service Road (clearance 4.8m underneath)
+  span(-49.0, -40.0, 4.8, 5.4, -14.0, -12.8, mMetal, 'solid');
+  span(-49.0, -43.5, 4.8, 5.4, 14.0, 15.2, mMetal, 'solid');
+
+  // Bridge Ramp from West Mill Roof (x=-24, y=6.4m) -> Overhead Gantry Crane (x=-22, y=7.2m)
+  ramp(-24.0, -22.0, 6.0, 9.0, 6.4, 7.2, '+x', mSign);
+
+  // West Mill wall lanterns
+  this._addWallLantern(-24.0, 4.2, 0, 1, 0);
+  this._addWallLantern(-40.0, 4.2, 0, -1, 0);
+
+  // =========================================================================
+  // 4. EAST FREIGHT YARD & STACKED SHIPPING CONTAINERS (x: 22..42, z: -12..25)
+  // Two-tier container parkour playground with wide ground alleys & roof ramps.
+  // =========================================================================
+  // Tier 1 Containers (baseY = 0, top = 2.8m)
+  span(23.0, 26.2, 0, 2.8, 12.0, 19.2, mBrick, 'solid');    // C1 (rust red)
+  span(31.0, 34.2, 0, 2.8, 14.0, 21.2, mGlass, 'solid');    // C2 (teal)
+  span(38.0, 41.2, 0, 2.8, 12.0, 19.2, mSign, 'solid');     // C3 (amber)
+  span(23.0, 30.2, 0, 2.8, -1.0, 2.2, mMetal, 'solid');     // C4 (steel)
+  span(34.2, 41.4, 0, 2.8, 1.0, 4.2, mAwning, 'solid');     // C5 (striped red)
+  span(24.0, 27.2, 0, 2.8, -11.0, -3.8, mBrick, 'solid');   // C6 (rust red)
+  span(34.2, 37.4, 0, 2.8, -11.0, -3.8, mGlass, 'solid');   // C7 (teal)
+
+  // Mid-Height Parkour Crate Tower (C8, top = 4.2m) bridging South Containers <-> C5
+  span(31.0, 34.2, 0, 4.2, 7.0, 11.0, mTrim, 'solid');
+
+  // Tier 2 Stacked Containers (baseY = 2.8, top = 5.6m — strictly flush on Tier 1)
+  span(31.0, 34.2, 2.8, 5.6, 14.0, 21.2, mSign, 'solid');   // C2_top (amber)
+  span(23.0, 30.2, 2.8, 5.6, -1.0, 2.2, mBrick, 'solid');   // C4_top (rust red)
+  span(34.2, 37.4, 2.8, 5.6, -11.0, -3.8, mMetal, 'solid'); // C7_top (steel)
+
+  // Freight Yard Ramps
+  ramp(23.0, 26.2, 19.2, 25.2, 0, 2.8, '-z', mMetal);       // Ground -> C1
+  ramp(38.0, 41.2, 19.2, 25.2, 0, 2.8, '-z', mMetal);       // Ground -> C3
+  ramp(26.2, 31.0, 15.0, 18.2, 2.8, 5.6, '+x', mSign);      // C1 (2.8) -> C2_top (5.6)
+  ramp(24.0, 27.2, -17.0, -11.0, 0, 2.8, '+z', mMetal);     // Ground -> C6
+  ramp(34.2, 37.4, -3.8, 1.0, 2.8, 5.6, '-z', mSign);       // C5 (2.8) -> C7_top (5.6)
+  ramp(23.2, 26.0, 2.2, 6.0, 5.6, 7.2, '+z', mSign);        // C4_top (5.6) -> Gantry Crane (7.2)
+
+  // =========================================================================
+  // 5. NORTH RAIL VIADUCT, TWIN COAL SILOS (9.2m) & NE CONVEYOR HOUSE
+  // Raised concrete rail viaduct (y = 4.4m) with wide arched underpasses.
+  // =========================================================================
+  span(-35.0, 35.0, 3.8, 4.4, -36.0, -30.0, mConcrete, 'solid');
+  for (const px of [-33.8, -22.0, -10.0, 10.0, 22.0, 33.8]) {
+    box(px, 0, -33.0, 2.4, 3.8, 6.0, mConcrete, 'solid');
+  }
+  opening(-8.8, 8.8, -36.0, -30.0);
+  opening(-20.8, -11.2, -36.0, -30.0);
+  opening(11.2, 20.8, -36.0, -30.0);
+
+  this._addWallLantern(-10.0, 2.8, -33.0, 1, 0);
+  this._addWallLantern(10.0, 2.8, -33.0, -1, 0);
+
+  // Dual Ground Ramps up to the Viaduct (0 -> 4.4m)
+  ramp(-43.0, -35.0, -35.0, -31.0, 0, 4.4, '+x', mConcrete);
+  ramp(35.0, 43.0, -35.0, -31.0, 0, 4.4, '-x', mConcrete);
+
+  // Flatbed Railcars parked on the Viaduct (low vaultable cover, top y = 5.4m)
+  span(-28.0, -20.0, 4.4, 5.4, -34.2, -31.8, mCar, 'solid');
+  span(12.0, 20.0, 4.4, 5.4, -34.2, -31.8, mCar, 'solid');
+
+  // NW Viaduct Walkway -> West Mill Roof (y = 4.4m -> 6.4m)
+  span(-34.0, -30.0, 3.8, 4.4, -30.0, -22.0, mConcrete, 'solid');
+  box(-32.0, 0, -23.0, 2.0, 3.8, 2.0, mConcrete, 'solid');
+  ramp(-34.0, -30.0, -22.0, -16.0, 4.4, 6.4, '+z', mMetal);
+
+  // Central Coal Conveyor Bridge: Viaduct (z=-30, y=4.4) -> Furnace North Mezzanine (z=-15, y=4.0)
+  span(-2.0, 2.0, 3.8, 4.4, -30.0, -15.0, mMetal, 'solid');
+  box(0, 0, -22.5, 1.8, 3.8, 1.8, mConcrete, 'solid');
+
+  // Twin Coal Silos & 9.2m Observation Deck (highest point on the map)
+  span(-29.0, -26.0, 0, 4.4, -39.0, -36.0, mConcrete, 'solid');
+  ramp(-26.0, -20.0, -39.0, -36.0, 4.4, 6.8, '+x', mMetal);
+  span(-20.0, -17.0, 0, 6.8, -43.0, -36.0, mConcrete, 'solid');
+  ramp(-17.0, -11.0, -38.4, -36.0, 6.8, 9.2, '+x', mSign);
+  span(-17.0, -11.0, 0, 9.2, -44.4, -38.4, mConcrete, 'solid');
+  span(-7.0, -1.0, 0, 9.2, -44.4, -38.4, mConcrete, 'solid');
+  span(-11.0, -7.0, 8.6, 9.2, -43.0, -36.0, mMetal, 'solid');
+  span(-10.0, -8.0, 0, 8.6, -40.5, -38.5, mConcrete, 'solid');
+
+  // NE Conveyor Sorting House (x: 24..34, z: -44..-36, top y = 7.2m)
+  span(24.0, 34.0, 0, 7.2, -44.0, -36.0, mBrick, 'solid');
+  span(25.0, 33.0, 7.2, 9.4, -43.6, -40.2, mMetal, 'solid');
+  this._gables.push({ x0: 24.8, x1: 33.2, z0: -43.8, z1: -40.0, y: 9.4, rise: 1.6, mat: mMetal });
+  span(15.0, 18.0, 0, 4.4, -39.0, -36.0, mConcrete, 'solid');
+  ramp(18.0, 24.0, -39.0, -36.0, 4.4, 7.2, '+x', mMetal);
+
+  // =========================================================================
+  // 6. SOUTH PLAZA, WEIGHBRIDGE GATEHOUSE, SW FUEL DEPOT & SE SCRAP DOCK
+  // =========================================================================
+  // Low Concrete Jersey Barriers in South Plaza (1.1m tall — jump-over juke cover)
+  box(-8.0, 0, 19.0, 5.0, 1.1, 1.0, mTrim, 'prop');
+  box(8.0, 0, 19.0, 5.0, 1.1, 1.0, mTrim, 'prop');
+
+  // Parked Industrial Yard Truck (SW South Plaza)
+  span(-16.0, -13.6, 0, 2.2, 21.5, 24.3, mCar, 'prop');
+  span(-13.6, -9.8, 0, 1.2, 21.6, 24.2, mMetal, 'prop');
+
+  // Stepped Freight Crates (SE South Plaza — quick vaultable juke stack)
+  span(13.0, 15.6, 0, 1.4, 21.5, 24.1, mSign, 'prop');
+  span(15.6, 18.2, 0, 2.4, 21.5, 24.1, mBrick, 'prop');
+
+  // South Weighbridge & Gatehouse (x: -10..10, z: 28..38) with 8m drive-through bay
+  span(-10.0, -4.0, 0, 3.6, 28.0, 38.0, mBrick, 'wall');
+  span(4.0, 10.0, 0, 3.6, 28.0, 38.0, mBrick, 'wall');
+  span(-4.0, 4.0, 3.1, 3.6, 29.0, 37.0, mAwning, 'solid');
+  opening(-4.0, 4.0, 29.0, 37.0);
+  ramp(-18.0, -10.0, 31.5, 34.5, 0, 3.6, '+x', mConcrete);
+  ramp(10.0, 18.0, 31.5, 34.5, 0, 3.6, '-x', mConcrete);
+  this._addWallLantern(-4.0, 2.5, 33.0, 1, 0);
+  this._addWallLantern(4.0, 2.5, 33.0, -1, 0);
+
+  // SW Fuel Tanker Depot (x: -36..-24, z: 30..38, top y = 2.8m)
+  span(-36.0, -24.0, 0, 2.8, 30.0, 38.0, mConcrete, 'solid');
+  ramp(-32.0, -28.0, 24.0, 30.0, 0, 2.8, '+z', mMetal);
+  ramp(-24.0, -19.0, 32.0, 35.0, 0, 2.8, '-x', mMetal);
+  span(-35.0, -30.5, 2.8, 4.8, 34.8, 37.6, mMetal, 'solid');
+  span(-29.5, -25.0, 2.8, 4.8, 34.8, 37.6, mMetal, 'solid');
+
+  // SE Scrap Yard & Loading Platform (x: 24..36, z: 31..38, top y = 2.8m)
+  span(24.0, 36.0, 0, 2.8, 31.0, 38.0, mConcrete, 'solid');
+  ramp(18.5, 24.0, 33.0, 36.0, 0, 2.8, '+x', mMetal);
+  ramp(29.0, 32.5, 25.5, 31.0, 0, 2.8, '+z', mMetal);
+
+  // =========================================================================
+  // 7. NAVIGATION GRAPH (cityNodes & cityEdges — 100% Connected Web)
+  // =========================================================================
+  // Ground-Level Plaza, Perimeter Service Roads & Interior Corridors
+  node('g_spawn', 0, 0, 10, true);
+  node('g_plaza_w', -15, 0, 12, true);
+  node('g_plaza_e', 16, 0, 12, true);
+  node('g_plaza_s', 0, 0, 22, true);
+  node('g_gate_in', 0, 0, 33, true);
+  node('g_gate_s', 0, 0, 43, true);
+  node('g_sw_road', -20, 0, 43, true);
+  node('g_sw_corner', -44, 0, 44, true);
+  node('g_se_road', 20, 0, 43, true);
+  node('g_se_corner', 44, 0, 44, true);
+  node('g_w_road_s', -45, 0, 20, true);
+  node('g_w_road_m', -45, 0, -8, true);
+  node('g_nw_corner', -44, 0, -44, true);
+  node('g_e_road_s', 45, 0, 20, true);
+  node('g_e_road_m', 45, 0, -8, true);
+  node('g_ne_corner', 44, 0, -44, true);
+  node('g_n_road_w', -22, 0, -46, true);
+  node('g_n_road_e', 12, 0, -46, true);
+
+  // Furnace Hall interior ground
+  node('g_furn_s', 0, 0, 3, true);
+  node('g_furn_c', 0, 0, -7, true);
+  node('g_furn_n', 0, 0, -17, true);
+  node('g_furn_w', -17, 0, -11, true);
+  node('g_furn_e', 17, 0, -2, true);
+
+  // North Viaduct underpasses
+  node('g_under_c', 0, 0, -33, true);
+  node('g_under_w', -16, 0, -33, true);
+  node('g_under_e', 16, 0, -33, true);
+  node('g_n_yard_c', 0, 0, -25, true);
+  node('g_n_yard_w', -16, 0, -24, true);
+  node('g_n_yard_e', 16, 0, -24, true);
+
+  // West Mill interior ground lanes
+  node('g_mill_n', -32, 0, -16, true);
+  node('g_mill_s', -32, 0, 16, true);
+  node('g_mill_e_n', -21, 0, -8, true);
+  node('g_mill_e_s', -18.5, 0, 8, true);
+  node('g_mill_in_e', -27, 0, 0, true);
+  node('g_mill_in_w', -37, 0, 0, true);
+
+  // East Freight Yard ground alleys
+  node('g_yd_s', 28.5, 0, 23, true);
+  node('g_yd_m', 28.5, 0, 8, true);
+  node('g_yd_n', 30.5, 0, -8, true);
+  node('g_yd_ne', 30.5, 0, -20, true);
+
+  // Ground web edges
+  edge('g_spawn', 'g_furn_s', 'walk');
+  edge('g_spawn', 'g_plaza_w', 'walk');
+  edge('g_spawn', 'g_plaza_e', 'walk');
+  edge('g_spawn', 'g_plaza_s', 'walk');
+  edge('g_plaza_s', 'g_gate_in', 'walk');
+  edge('g_gate_in', 'g_gate_s', 'walk');
+  edge('g_gate_s', 'g_sw_road', 'walk');
+  edge('g_gate_s', 'g_se_road', 'walk');
+  edge('g_sw_road', 'g_sw_corner', 'walk');
+  edge('g_se_road', 'g_se_corner', 'walk');
+  edge('g_sw_corner', 'g_w_road_s', 'walk');
+  edge('g_w_road_s', 'g_w_road_m', 'walk');
+  edge('g_w_road_m', 'g_nw_corner', 'walk');
+  edge('g_nw_corner', 'g_n_road_w', 'walk');
+  edge('g_n_road_w', 'g_n_road_e', 'walk');
+  edge('g_n_road_e', 'g_ne_corner', 'walk');
+  edge('g_ne_corner', 'g_e_road_m', 'walk');
+  edge('g_e_road_m', 'g_e_road_s', 'walk');
+  edge('g_e_road_s', 'g_se_corner', 'walk');
+
+  // Furnace & North Yard ground links
+  edge('g_furn_s', 'g_furn_c', 'walk');
+  edge('g_furn_c', 'g_furn_n', 'walk');
+  edge('g_furn_c', 'g_furn_w', 'walk');
+  edge('g_furn_c', 'g_furn_e', 'walk');
+  edge('g_furn_n', 'g_n_yard_c', 'walk');
+  edge('g_n_yard_c', 'g_under_c', 'walk');
+  edge('g_n_yard_c', 'g_n_yard_w', 'walk');
+  edge('g_n_yard_c', 'g_n_yard_e', 'walk');
+  edge('g_n_yard_w', 'g_under_w', 'walk');
+  edge('g_n_yard_e', 'g_under_e', 'walk');
+  edge('g_under_w', 'g_n_road_w', 'walk');
+  edge('g_under_e', 'g_n_road_e', 'walk');
+  edge('g_under_c', 'g_under_e', 'walk');
+  edge('g_furn_w', 'g_n_yard_w', 'walk');
+  edge('g_furn_w', 'g_mill_e_n', 'walk');
+  edge('g_furn_e', 'g_plaza_e', 'walk');
+  edge('g_furn_e', 'g_yd_m', 'walk');
+
+  // West Mill ground links
+  edge('g_plaza_w', 'g_mill_e_s', 'walk');
+  edge('g_mill_e_s', 'g_mill_in_e', 'walk');
+  edge('g_mill_e_n', 'g_mill_in_e', 'walk');
+  edge('g_mill_in_e', 'g_mill_n', 'walk');
+  edge('g_mill_in_e', 'g_mill_s', 'walk');
+  edge('g_mill_in_w', 'g_mill_n', 'walk');
+  edge('g_mill_in_w', 'g_mill_s', 'walk');
+  edge('g_mill_in_w', 'g_w_road_m', 'walk');
+  edge('g_mill_s', 'g_w_road_s', 'walk');
+  edge('g_mill_s', 'g_plaza_w', 'walk');
+  edge('g_mill_n', 'g_n_yard_w', 'walk');
+
+  // East Freight Yard ground links
+  edge('g_plaza_e', 'g_yd_m', 'walk');
+  edge('g_plaza_e', 'g_yd_s', 'walk');
+  edge('g_yd_s', 'g_yd_m', 'walk');
+  edge('g_yd_m', 'g_yd_n', 'walk');
+  edge('g_yd_n', 'g_yd_ne', 'walk');
+  edge('g_yd_ne', 'g_n_yard_e', 'walk');
+  edge('g_yd_ne', 'g_e_road_m', 'walk');
+  edge('g_yd_s', 'g_e_road_s', 'walk');
+
+  // --- ZONE 1 ELEVATED: Furnace Mezzanine (4.0m) & Upper Catwalk (7.2m) ---
+  node('f_ramp_w_bot', -19.5, 0, -3.5, true);
+  node('f_mez_w', -9.5, 4.0, -3.5);
+  node('f_mez_nw', -9.5, 4.0, -14.2);
+  node('f_mez_n', 0, 4.0, -13.5);
+  node('f_mez_ne', 9.5, 4.0, -10.5);
+  node('f_mez_e', 9.5, 4.0, -0.2);
+  node('f_mez_s', 0, 4.0, -1.0);
+  node('f_ramp_e_bot', 19.5, 0, -10.5, true);
+
+  edge('f_ramp_w_bot', 'g_mill_e_n', 'walk');
+  edge('f_ramp_w_bot', 'g_furn_w', 'walk');
+  edge('f_ramp_w_bot', 'f_mez_w', 'ramp');
+  edge('f_ramp_e_bot', 'g_furn_e', 'walk');
+  edge('f_ramp_e_bot', 'g_yd_n', 'walk');
+  edge('f_ramp_e_bot', 'f_mez_ne', 'ramp');
+  edge('f_mez_w', 'f_mez_nw', 'walk');
+  edge('f_mez_nw', 'f_mez_n', 'walk');
+  edge('f_mez_n', 'f_mez_ne', 'walk');
+  edge('f_mez_ne', 'f_mez_e', 'walk');
+  edge('f_mez_e', 'f_mez_s', 'walk');
+  edge('f_mez_s', 'f_mez_w', 'walk');
+  edge('f_mez_s', 'g_furn_s', 'drop');
+  edge('f_mez_n', 'g_furn_n', 'drop');
+
+  // Upper Furnace Catwalk (7.2m)
+  node('f_up_w', -9.5, 7.2, -7.0);
+  node('f_up_c', 0, 7.2, -7.0);
+  node('f_up_e', 9.5, 7.2, -7.0);
+  edge('f_mez_nw', 'f_up_w', 'ramp');
+  edge('f_mez_e', 'f_up_e', 'ramp');
+  edge('f_up_w', 'f_up_c', 'walk');
+  edge('f_up_c', 'f_up_e', 'walk');
+  edge('f_up_c', 'g_furn_c', 'drop');
+
+  // --- ZONE 2 ELEVATED: Overhead Gantry Crane (7.2m) ---
+  node('crane_w', -21.0, 7.2, 7.5);
+  node('crane_c', 0, 7.2, 7.5);
+  node('crane_e', 24.5, 7.2, 7.5);
+  edge('f_up_c', 'crane_c', 'walk');
+  edge('crane_w', 'crane_c', 'walk');
+  edge('crane_c', 'crane_e', 'walk');
+  edge('crane_c', 'g_spawn', 'drop');
+
+  // --- ZONE 3 ELEVATED: West Mill Interior Deck (3.2m) & Mill Roof (6.4m) ---
+  node('mill_d_s_bot', -32.0, 0, 11.2, true);
+  node('mill_d_top', -32.0, 3.2, 0);
+  node('mill_d_n_bot', -32.0, 0, -11.2, true);
+  edge('g_mill_s', 'mill_d_s_bot', 'walk');
+  edge('mill_d_s_bot', 'mill_d_top', 'ramp');
+  edge('mill_d_top', 'mill_d_n_bot', 'ramp');
+  edge('mill_d_n_bot', 'g_mill_n', 'walk');
+
+  node('mill_r_ramp_bot', -41.8, 0, -3.0, true);
+  node('mill_r_sw', -41.8, 6.4, 14.0);
+  node('mill_r_s', -32.0, 6.4, 13.5);
+  node('mill_r_e', -25.5, 6.4, 7.5);
+  node('mill_r_c', -32.0, 6.4, 0);
+  node('mill_r_n', -32.0, 6.4, -14.0);
+  edge('g_w_road_m', 'mill_r_ramp_bot', 'walk');
+  edge('mill_r_ramp_bot', 'mill_r_sw', 'ramp');
+  edge('mill_r_sw', 'mill_r_s', 'walk');
+  edge('mill_r_s', 'mill_r_e', 'walk');
+  edge('mill_r_e', 'crane_w', 'ramp');
+  edge('mill_r_e', 'mill_r_c', 'walk');
+  edge('mill_r_c', 'mill_r_n', 'walk');
+  edge('mill_r_s', 'g_mill_s', 'drop');
+  edge('mill_r_e', 'g_mill_e_s', 'drop');
+
+  // --- ZONE 4 ELEVATED: East Freight Yard Containers (2.8m, 4.2m & 5.6m) ---
+  node('c1_bot', 24.6, 0, 26.0, true);
+  node('c1_top', 24.6, 2.8, 16.5);
+  node('c2_top', 32.6, 5.6, 16.5);
+  node('c3_bot', 39.6, 0, 26.0, true);
+  node('c3_top', 39.6, 2.8, 16.5);
+  node('c8_top', 32.6, 4.2, 9.0);
+  node('c4_top', 25.0, 5.6, 0.6);
+  node('c5_top', 36.0, 2.8, 2.6);
+  node('c6_bot', 25.6, 0, -17.8, true);
+  node('c6_top', 25.6, 2.8, -7.4);
+  node('c7_top', 35.8, 5.6, -7.4);
+
+  edge('g_yd_s', 'c1_bot', 'walk');
+  edge('c1_bot', 'c1_top', 'ramp');
+  edge('c1_top', 'c2_top', 'ramp');
+  edge('c2_top', 'c3_top', 'drop');
+  edge('c2_top', 'c8_top', 'jump');
+  edge('c8_top', 'c5_top', 'jump');
+  edge('c8_top', 'g_yd_m', 'drop');
+  edge('c3_bot', 'g_e_road_s', 'walk');
+  edge('c3_bot', 'c3_top', 'ramp');
+  edge('c1_top', 'g_yd_m', 'drop');
+  edge('c2_top', 'g_yd_m', 'drop');
+  edge('c4_top', 'crane_e', 'ramp');
+  edge('c4_top', 'c5_top', 'drop');
+  edge('c4_top', 'g_yd_m', 'drop');
+  edge('c5_top', 'c7_top', 'ramp');
+  edge('c7_top', 'c6_top', 'drop');
+  edge('c7_top', 'g_yd_n', 'drop');
+  edge('c6_bot', 'g_yd_ne', 'walk');
+  edge('c6_bot', 'c6_top', 'ramp');
+  edge('c6_top', 'g_yd_n', 'drop');
+  edge('c5_top', 'g_yd_m', 'drop');
+
+  // --- ZONE 5 ELEVATED: North Viaduct (4.4m), Silos (9.2m) & NE Sorting House (7.2m) ---
+  node('via_rw_bot', -44.0, 0, -33.0, true);
+  node('via_w', -32.0, 4.4, -33.0);
+  node('via_nw_walk', -32.0, 4.4, -23.0);
+  node('via_mw', -27.5, 4.4, -36.5);
+  node('via_c', 0, 4.4, -33.0);
+  node('via_me', 16.5, 4.4, -36.5);
+  node('via_e', 32.0, 4.4, -33.0);
+  node('via_re_bot', 44.0, 0, -33.0, true);
+
+  edge('g_nw_corner', 'via_rw_bot', 'walk');
+  edge('g_w_road_m', 'via_rw_bot', 'walk');
+  edge('via_rw_bot', 'via_w', 'ramp');
+  edge('via_w', 'via_nw_walk', 'walk');
+  edge('via_nw_walk', 'mill_r_n', 'ramp');
+  edge('via_w', 'via_mw', 'walk');
+  edge('via_mw', 'via_c', 'walk');
+  edge('via_c', 'f_mez_n', 'walk');       // Coal Conveyor Bridge (4.4 -> 4.0m)
+  edge('via_c', 'via_me', 'walk');
+  edge('via_me', 'via_e', 'walk');
+  edge('via_e', 'via_re_bot', 'ramp');
+  edge('via_re_bot', 'g_ne_corner', 'walk');
+  edge('via_re_bot', 'g_e_road_m', 'walk');
+  edge('via_c', 'g_n_yard_c', 'drop');
+
+  // Twin Coal Silos (6.8m mid -> 9.2m top)
+  node('silo_mid', -18.5, 6.8, -37.2);
+  node('silo_top_w', -14.0, 9.2, -41.0);
+  node('silo_top_br', -9.0, 9.2, -39.5);
+  node('silo_top_e', -4.0, 9.2, -41.0);
+  edge('via_mw', 'silo_mid', 'ramp');
+  edge('silo_mid', 'silo_top_br', 'ramp');
+  edge('silo_top_br', 'silo_top_w', 'walk');
+  edge('silo_top_br', 'silo_top_e', 'walk');
+  edge('silo_top_br', 'via_c', 'drop');
+
+  // NE Conveyor Sorting House (7.2m)
+  node('ne_sort_top', 29.0, 7.2, -38.0);
+  edge('via_me', 'ne_sort_top', 'ramp');
+  edge('ne_sort_top', 'via_e', 'drop');
+  edge('ne_sort_top', 'g_yd_ne', 'drop');
+
+  // --- ZONE 6 ELEVATED: South Gatehouse (3.6m), SW Fuel Depot (2.8m) & SE Scrap Dock (2.8m) ---
+  node('gate_rw_bot', -18.8, 0, 33.0, true);
+  node('gate_re_bot', 18.8, 0, 33.0, true);
+  node('gate_top_w', -7.0, 3.6, 33.0);
+  node('gate_top_c', 0, 3.6, 33.0);
+  node('gate_top_e', 7.0, 3.6, 33.0);
+
+  edge('g_sw_road', 'gate_rw_bot', 'walk');
+  edge('g_plaza_w', 'gate_rw_bot', 'walk');
+  edge('gate_rw_bot', 'gate_top_w', 'ramp');
+  edge('gate_top_w', 'gate_top_c', 'walk');
+  edge('gate_top_c', 'gate_top_e', 'walk');
+  edge('gate_top_e', 'gate_re_bot', 'ramp');
+  edge('gate_re_bot', 'g_se_road', 'walk');
+  edge('gate_re_bot', 'g_plaza_e', 'walk');
+  edge('gate_top_c', 'g_plaza_s', 'drop');
+
+  // SW Fuel Depot (2.8m)
+  node('fuel_rn_bot', -30.0, 0, 23.2, true);
+  node('fuel_top', -30.0, 2.8, 32.5);
+  edge('g_mill_s', 'fuel_rn_bot', 'walk');
+  edge('fuel_rn_bot', 'fuel_top', 'ramp');
+  edge('fuel_top', 'gate_rw_bot', 'ramp');
+  edge('fuel_top', 'g_sw_road', 'drop');
+
+  // SE Scrap Loading Platform (2.8m)
+  node('scrap_rn_bot', 30.8, 0, 24.8, true);
+  node('scrap_top', 30.0, 2.8, 34.5);
+  edge('g_yd_s', 'scrap_rn_bot', 'walk');
+  edge('scrap_rn_bot', 'scrap_top', 'ramp');
+  edge('scrap_top', 'gate_re_bot', 'ramp');
+  edge('scrap_top', 'g_se_road', 'drop');
+
+  // =========================================================================
+  // 8. POWER-UP SPAWNS (16 balanced ground + elevated spots)
+  // =========================================================================
+  powerup(0, 0, -7.0);         // Furnace Hall central fire-aisle
+  powerup(0, 4.0, -13.5);      // Furnace North Mezzanine
+  powerup(0, 7.2, -7.0);       // Upper Furnace Catwalk
+  powerup(0, 7.2, 7.5);        // Overhead Gantry Crane center
+  powerup(-32.0, 3.2, 0);      // West Mill interior machinery deck
+  powerup(-32.0, 6.4, 0);      // West Mill roof
+  powerup(-14.0, 9.2, -41.0);  // NW Coal Silo Observation Deck
+  powerup(0, 4.4, -33.0);      // North Rail Viaduct center
+  powerup(29.0, 7.2, -38.0);   // NE Conveyor Sorting House
+  powerup(32.6, 5.6, 17.5);    // East Yard Tier-2 Container
+  powerup(25.0, 5.6, 0.6);     // East Yard C4_top Container
+  powerup(35.8, 5.6, -7.4);    // East Yard C7_top Container
+  powerup(0, 3.6, 33.0);       // South Gatehouse Canopy Roof
+  powerup(-30.0, 2.8, 32.5);   // SW Fuel Depot Deck
+  powerup(30.0, 2.8, 34.5);    // SE Scrap Platform
+  powerup(0, 0, 22.0);         // South Plaza
+
+  this._flushQueued();
+  this._flushRampBatches();
+}
+
       loadMap(id, seed = 1) {
-        const known = ['castle'];
+        const known = ['castle', 'foundry'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle' };
+        const names = { castle: 'Haunted Castle', foundry: 'The Foundry' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -4289,6 +4960,10 @@
           this._applyLook(this._castleLook());
           this._buildEnvironment();
           this._buildPowerUpSpawns();
+          return true;
+        }
+        if (nextId === 'foundry') {
+          this._buildNewMap();
           return true;
         }
         return true;
@@ -5793,6 +6468,7 @@
         this.edgePenalties = new Map();
         this._buildGroundNavGrid();
         if (mode === 'castle') this._buildParkourGraph();
+        else if (mode === 'foundry') this._buildCityParkour();
         else this._buildAutoParkour();
         this._stitchAutoDrops();
       }
@@ -5816,6 +6492,20 @@
       }
 
 
+
+      _buildCityParkour() {
+        const nodes = world.cityNodes || [];
+        const edges = world.cityEdges || [];
+        for (const n of nodes) this.addNode(n.id, n.x, n.y, n.z);
+        for (const e of edges) {
+          if (!this.nodeMap.get(e[0]) || !this.nodeMap.get(e[1])) continue;
+          this.addEdge(e[0], e[1], e[2] || 'walk', true);
+        }
+        for (const n of nodes) {
+          if (!n.foot) continue;
+          this._stitchToGround(n.id, 8, 4, 'walk', true);
+        }
+      }
 
       _buildAutoParkour() {
         const step = 2.6;
