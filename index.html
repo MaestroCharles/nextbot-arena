@@ -2144,8 +2144,8 @@
     };
 
     const BOT_PRESETS = {
-      casual: { label: 'Casual', speed: 6.2, accel: 20.0, intercept: 0.15, refresh: 0.50, jumpPrecision: 0.85 },
-      standard: { label: 'Standard', speed: 8.2, accel: 28.0, intercept: 0.45, refresh: 0.24, jumpPrecision: 0.94 },
+      casual: { label: 'Casual', speed: 6.2, accel: 20.0, intercept: 0.15, refresh: 0.40, jumpPrecision: 0.85 },
+      standard: { label: 'Standard', speed: 8.2, accel: 28.0, intercept: 0.45, refresh: 0.18, jumpPrecision: 0.94 },
       relentless: { label: 'Relentless', speed: 9.4, accel: 36.0, intercept: 0.72, refresh: 0.14, jumpPrecision: 0.98 },
       nightmare: { label: 'Nightmare', speed: 10.8, accel: 46.0, intercept: 0.95, refresh: 0.08, jumpPrecision: 1.0 },
     };
@@ -7195,6 +7195,10 @@
         this.repathTimer = 0;
         this.lastTargetNodeId = null;
         this.graceTimer = 0;
+        this._pendingGoalId = null;
+        this._pendingGoalTime = 0;
+        this._lastPlayerVel = new THREE.Vector3();
+        this._swarmLeader = null;
 
         // Multi-tier anti-stuck watchdog & trajectory-guided jumping
         this.stuckTimer = 0;
@@ -7281,14 +7285,42 @@
 
       _canDirectChase(targetPos) {
         const dy = Math.abs(this.position.y - targetPos.y);
-        if (dy > 0.72) return false;
+        const dyLimit = this.position.distanceTo(targetPos) < 7 ? 1.2 : 0.72;
+        if (dy > dyLimit) return false;
         const dist = this.position.distanceTo(targetPos);
         if (dist > 14.5) return false;
         return this.navGraph.hasWalkCorridor(this.position, targetPos, 0.44);
       }
 
       _recomputePath(playerPos) {
-        const { path, goalNode } = this.navGraph.findBestPath(this.position, playerPos);
+        let goalPos = playerPos;
+        // Swarm tactics: secondary bots do not mirror the leader's line. They
+        // run an intercept course to where the player is heading, and the
+        // leader's upcoming edges are briefly taxed so A* fans this bot onto
+        // a different route (flank / cut-off) when one exists.
+        const leader = this._swarmLeader;
+        if (!this.isPrimary && leader && leader !== this) {
+          const dLead = this.position.distanceTo(playerPos);
+          if (dLead > 6) {
+            const pv = this._lastPlayerVel;
+            const pSpeed = Math.hypot(pv.x, pv.z);
+            if (pSpeed > 1.5) {
+              const lead = THREE.MathUtils.clamp(dLead / Math.max(3, this.getEffectiveSpeed()), 0.35, 1.5) * 0.9;
+              goalPos = new THREE.Vector3(playerPos.x + pv.x * lead, playerPos.y, playerPos.z + pv.z * lead);
+            }
+            const lp = leader.path;
+            const li = leader.pathIndex || 0;
+            if (lp && lp.length > 1) {
+              for (let i = li; i < Math.min(lp.length - 1, li + 6); i++) {
+                const a = lp[i].node.id;
+                const b = lp[i + 1].node.id;
+                this.navGraph.penalizeEdge(a, b, 0.05);
+                this.navGraph.penalizeEdge(b, a, 0.05);
+              }
+            }
+          }
+        }
+        const { path, goalNode } = this.navGraph.findBestPath(this.position, goalPos);
         this.lastTargetNodeId = goalNode.id;
         this.path = path;
 
@@ -7591,14 +7623,15 @@
 
       _canDiveDirectlyToPlayer(playerPos) {
         const dropY = this.position.y - playerPos.y;
-        if (dropY < 1.35) return false;
+        if (dropY < 1.1) return false;
         const hDist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
-        if (hDist > 9.5 || hDist < 0.8) return false;
+        if (hDist > 12 || hDist < 0.8) return false;
         return this.navGraph._isDropClear(this.position, playerPos);
       }
 
       stepPhysics(dt, playerPos, playerVel) {
         if (!BOT_CONFIG.active) return;
+        if (playerVel) this._lastPlayerVel.copy(playerVel);
 
         if (this.graceTimer > 0) {
           this.graceTimer = Math.max(0, this.graceTimer - dt);
@@ -7626,11 +7659,24 @@
           }
         }
 
-        // Only repath when grounded so mid-air ballistic jumps finish cleanly without reversing
+        // Only repath when grounded so mid-air ballistic jumps finish cleanly without reversing.
+        // Goal changes are debounced: a jumping player's nearest node flickers
+        // between layers, and chasing every flicker made the bot reverse and
+        // stall. A new goal must persist ~0.15s before it triggers a repath;
+        // the refresh timer still repaths on schedule regardless.
         const playerNode = this.navGraph.findNearestNode(playerPos);
+        let goalChanged = false;
+        if (playerNode.id !== this.lastTargetNodeId) {
+          if (this._pendingGoalId === playerNode.id) this._pendingGoalTime += dt;
+          else { this._pendingGoalId = playerNode.id; this._pendingGoalTime = 0; }
+          goalChanged = this._pendingGoalTime >= 0.15;
+        } else {
+          this._pendingGoalId = null;
+          this._pendingGoalTime = 0;
+        }
         if (
           this.grounded &&
-          (fellOffRoute || this.repathTimer <= 0 || playerNode.id !== this.lastTargetNodeId || this.path.length === 0)
+          (fellOffRoute || this.repathTimer <= 0 || goalChanged || this.path.length === 0)
         ) {
           this._recomputePath(playerPos);
           this.repathTimer = BOT_CONFIG.refresh;
@@ -7671,7 +7717,7 @@
             const vDistWp = Math.abs(wpPos.y - this.position.y);
             const isPrecision =
               wp.edgeType === 'jump' || wp.edgeType === 'beam' || wp.edgeType === 'ramp' || wp.edgeType === 'stair';
-            const reachTol = wp.edgeType === 'beam' ? 0.85 : wp.edgeType === 'jump' ? 0.95 : 1.15;
+            const reachTol = wp.edgeType === 'beam' ? 0.85 : wp.edgeType === 'jump' ? 0.95 : 0.85;
             const vTol = isPrecision ? 0.48 : 0.95;
             const landedOk = wp.edgeType !== 'jump' || this.grounded || this.position.y >= wpPos.y - 0.12;
 
@@ -7692,6 +7738,12 @@
             }
           }
         }
+
+        // Deliberate descent: when the current route waypoint is well below
+        // us, this leg is a drop, not a walk — no ledge-fear steering, and
+        // the drop-hop below may fire at the edge.
+        let steerEdgeType = edgeType;
+        if (edgeType === 'walk' && this.grounded && steerY < this.position.y - 1.0) steerEdgeType = 'drop';
 
         const dx = steerX - this.position.x;
         const dz = steerZ - this.position.z;
@@ -7726,7 +7778,7 @@
             }
           }
         } else if (this.grounded && hDist > 0.25) {
-          const steered = this._steerWithAvoidance(wishX, wishZ, edgeType);
+          const steered = this._steerWithAvoidance(wishX, wishZ, steerEdgeType);
           wishX = steered.x;
           wishZ = steered.z;
         }
@@ -7735,7 +7787,7 @@
         if (this.grounded && this.jumpCooldown <= 0) {
           if (this._shouldTriggerJump(steerX, steerY, steerZ, wishX, wishZ, hDist, edgeType)) {
             this._launchBallisticJump({ x: steerX, y: steerY, z: steerZ });
-          } else if (edgeType === 'drop' && this.position.y - steerY > 1.0) {
+          } else if (steerEdgeType === 'drop' && this.position.y - steerY > 1.0) {
             const aheadY = this.physics.getGroundHeightBelow(
               this.position.x + wishX * 0.72,
               this.position.z + wishZ * 0.72,
@@ -11411,6 +11463,7 @@
             } else {
               chaser.stepPhysics(subDt, controller.position, controller.velocity);
               for (const sec of secondaryChasers) {
+                sec._swarmLeader = chaser;
                 sec.stepPhysics(subDt, controller.position, controller.velocity);
               }
             }
