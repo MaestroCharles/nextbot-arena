@@ -4315,11 +4315,11 @@
         };
         const cornice = (x0, z0, x1, z1, roof) => {
           const y = roof + 0.02;
-          const c = 0.26;
-          Q((x0 + x1) * 0.5, y, z1 + c * 0.5, (x1 - x0) + c * 2, 0.16, c, trim, 'cornice', true);
-          Q((x0 + x1) * 0.5, y, z0 - c * 0.5, (x1 - x0) + c * 2, 0.16, c, trim, 'cornice', true);
-          Q(x1 + c * 0.5, y, (z0 + z1) * 0.5, c, 0.16, z1 - z0, trim, 'cornice', true);
-          Q(x0 - c * 0.5, y, (z0 + z1) * 0.5, c, 0.16, z1 - z0, trim, 'cornice', true);
+          const c = 0.4;
+          Q((x0 + x1) * 0.5, y, z1 + c * 0.5, (x1 - x0) + c * 2, 0.3, c, trim, 'cornice', true);
+          Q((x0 + x1) * 0.5, y, z0 - c * 0.5, (x1 - x0) + c * 2, 0.3, c, trim, 'cornice', true);
+          Q(x1 + c * 0.5, y, (z0 + z1) * 0.5, c, 0.3, z1 - z0, trim, 'cornice', true);
+          Q(x0 - c * 0.5, y, (z0 + z1) * 0.5, c, 0.3, z1 - z0, trim, 'cornice', true);
         };
         const windows = (x0, z0, x1, z1, side) => {
           const vertical = side === 'e' || side === 'w';
@@ -4328,12 +4328,12 @@
           for (let t = start; t <= end; t += 3.6) {
             if (vertical) {
               const x = side === 'e' ? x1 + 0.08 : x0 - 0.08;
-              Q(x, 1.7, t, 0.08, 1.35, 1.15, glass, 'win', true);
-              Q(x, 0.95, t, 0.16, 0.08, 1.4, trim, 'sill', true);
+              Q(x, 1.7, t, 0.18, 1.35, 1.15, glass, 'win', true);
+              Q(x, 0.95, t, 0.3, 0.18, 1.4, trim, 'sill', true);
             } else {
               const z = side === 's' ? z1 + 0.08 : z0 - 0.08;
-              Q(t, 1.7, z, 1.15, 1.35, 0.08, glass, 'win', true);
-              Q(t, 0.95, z, 1.4, 0.08, 0.16, trim, 'sill', true);
+              Q(t, 1.7, z, 1.15, 1.35, 0.18, glass, 'win', true);
+              Q(t, 0.95, z, 1.4, 0.18, 0.3, trim, 'sill', true);
             }
           }
         };
@@ -4379,10 +4379,10 @@
         windows(-40, 4, -18, 16, 'w');
         windows(-40, 4, -18, 16, 'n');
         cornice(-40, 4, -18, 16, 5);
-        Q(-14.5, 2.5, 8, 2.6, 0.2, 7, awning, 'awning');
-        Q(-14.05, 0, 6.8, 0.28, 2.5, 0.28, metal, 'post');
-        Q(-14.05, 0, 9.2, 0.28, 2.5, 0.28, metal, 'post');
-        Q(-20, 3.3, 16.4, 1.6, 0.9, 0.12, sign, 'sign', true);
+        Q(-14.5, 2.25, 8, 2.6, 0.45, 7, awning, 'awning');
+        Q(-14.05, 0, 6.8, 0.4, 2.25, 0.4, metal, 'post');
+        Q(-14.05, 0, 9.2, 0.4, 2.25, 0.4, metal, 'post');
+        Q(-20, 3.3, 16.4, 1.6, 0.9, 0.3, sign, 'sign', true);
         const westAwning = ramp(-13.2, -6, 6, 10, 2.7, '-x', 'w_awn');
         const westRoof = ramp(-38, -32, -8, 4, 5, '+z', 'w_roof');
         mark('w_roof', -29, 5, 10, false);
@@ -4400,10 +4400,10 @@
         Q(18.25, 2.55, 8.0, T, 3.6, 4.0, brick, 'wall');
         windows(18, 4, 40, 16, 'e');
         cornice(18, 4, 40, 16, 6.5);
-        Q(14.6, 2.7, 8, 2.4, 0.2, 7.2, awning, 'awning');
-        Q(15.0, 0, 6.6, 0.28, 2.7, 0.28, metal, 'post');
-        Q(15.0, 0, 9.4, 0.28, 2.7, 0.28, metal, 'post');
-        Q(22, 3.6, 3.6, 1.8, 1.0, 0.12, sign, 'sign', true);
+        Q(14.6, 2.45, 8, 2.4, 0.45, 7.2, awning, 'awning');
+        Q(15.0, 0, 6.6, 0.4, 2.45, 0.4, metal, 'post');
+        Q(15.0, 0, 9.4, 0.4, 2.45, 0.4, metal, 'post');
+        Q(22, 3.6, 3.6, 1.8, 1.0, 0.3, sign, 'sign', true);
         const eastAwning = ramp(6, 13.4, 6, 10, 2.9, '+x', 'e_awn');
         const eastRoof = ramp(32, 38, -8, 4, 6.5, '+z', 'e_roof');
         mark('e_roof', 29, 6.5, 10, false);
@@ -4463,8 +4463,8 @@
         windows(-5, -42, 5, -28, 'n');
         cornice(-5, -42, 5, -28, 16);
         Q(0, 12.2, -27.7, 3.2, 3.2, 0.12, glass, 'clock', true);
-        Q(0, 11.2, -27.60, 0.2, 1.6, 0.14, trim, 'hand', true);
-        Q(0, 12.2, -27.44, 1.5, 0.16, 0.14, trim, 'hand', true);
+        Q(0, 11.2, -27.60, 0.3, 1.6, 0.3, trim, 'hand', true);
+        Q(0, 12.2, -27.44, 1.5, 0.2, 0.3, trim, 'hand', true);
         this._gables.push({ mat: brick, x0: -4.2, x1: 4.2, z0: -30.6, z1: -28.05, y: 11.4, rise: 2.4 });
         // Switchback east of the door, so the entrance stays a clear walk.
         // Each landing shares the full high edge of the flight that meets it.
@@ -4502,14 +4502,14 @@
         join('tw_3_lo', 'tw_3_hi', 'ramp');
         join('tw_3_hi', 'tw_door');
         join('tw_door', 'summit');
-        Q(0, 16, -40.6, 8, 0.9, 0.4, trim, 'para', true);
-        Q(0, 16, -29.4, 8, 0.9, 0.4, trim, 'para', true);
+        Q(0, 16, -40.6, 8, 0.9, 0.55, trim, 'para', true);
+        Q(0, 16, -29.4, 8, 0.9, 0.55, trim, 'para', true);
 
         // Elevated rail. Deck sits on columns. Ramps at both ends clear the fire escape.
         Q(0, 6.05, -7.5, 80, 0.35, 5, concrete, 'rail');
         for (const x of [-28, -14, 0, 14, 28]) Q(x, 0, -7.5, 0.7, 6.05, 0.7, concrete, 'post');
-        Q(0, 6.4, -5.2, 80, 0.55, 0.22, metal, 'rail', true);
-        Q(0, 6.4, -9.8, 80, 0.55, 0.22, metal, 'rail', true);
+        Q(0, 6.4, -5.2, 80, 0.55, 0.3, metal, 'rail', true);
+        Q(0, 6.4, -9.8, 80, 0.55, 0.3, metal, 'rail', true);
         mark('rail_w', -28, 6.4, -7.5, false);
         mark('rail_c', 0, 6.4, -7.5, false);
         mark('rail_e', 28, 6.4, -7.5, false);
@@ -4549,7 +4549,7 @@
         mark('g2', 0, 6.8, 36, false);
         join('g1', 'g2_lo');
         join('g2_lo', 'g2', 'ramp');
-        Q(-1, 6.8, 30.3, 20, 0.8, 0.35, metal, 'para', true);
+        Q(-1, 6.8, 30.3, 20, 0.8, 0.5, metal, 'para', true);
         const cars = [[-4, 34], [4, 34], [-4, 40], [6, 40], [-2, 33], [3, 39]];
         const car = this._cityMat('car');
         cars.forEach((c, i) => {
