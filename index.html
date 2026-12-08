@@ -1994,6 +1994,7 @@
       <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
       <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
       <button class="map-btn" type="button" data-map="cathedral" aria-pressed="false">Shattered Cathedral</button>
+      <button class="map-btn" type="button" data-map="hollow" aria-pressed="false">Hollow Lane</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
@@ -2188,7 +2189,7 @@
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
 
-    const MAP_IDS = ['castle', 'cathedral'];
+    const MAP_IDS = ['castle', 'cathedral', 'hollow'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -4923,12 +4924,601 @@ _buildShatteredCathedral() {
   powerup(0, 0, 24.0);         // South Plaza Ground
 }
 
+_buildHollowLane() {
+  // Built 100% with Haunted Castle's exact 3D mesh framework:
+  // _addBox (BoxGeometry), _addPedestal, _addWedgeRamp, _addWallLantern (with _batchRamps = false).
+  this._batchRamps = false;
+  this.cityNodes = [];
+  this.cityEdges = [];
+  this.powerUpSpawns.length = 0;
+
+  // Late-night suburban fog under cold moonlight & warm sodium streetlamps
+  this._applyLook({
+    hemiSky: 0x3b4d68,
+    hemiGround: 0x161a16,
+    hemi: 0.54,
+    sun: 0x95b0d4,
+    sunI: 1.0,
+    bounce: 0x2d3a50,
+    bounceI: 0.24,
+    fog: 0x0e131d,
+    bg: 0x090c12,
+    fogDensity: 0.0175,
+    sky: 0xdbe6ff,
+    lantern: 0xffb347,
+    wall: 0xffaa3b,
+    exposure: 0.88,
+  });
+
+  // Crisp procedural 3D textures & standard materials (NO vertexColors: true)
+  const makeTex = (draw, repX, repY) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    draw(canvas.getContext('2d'), 512);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repX, repY);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    this._themeTex.push(tex);
+    return tex;
+  };
+
+  const makeMat = (opts) => {
+    const mat = new THREE.MeshStandardMaterial(opts);
+    this._themeMats.push(mat);
+    return mat;
+  };
+
+  const drawLawn = (ctx, size) => {
+    ctx.fillStyle = '#263325';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 8000; i++) {
+      const rx = (i * 197 + 13) % size;
+      const ry = (i * 313 + 29) % size;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(64,88,58,0.22)' : 'rgba(14,22,14,0.24)';
+      ctx.fillRect(rx, ry, 2, 2);
+    }
+  };
+
+  const drawAsphalt = (ctx, size) => {
+    ctx.fillStyle = '#23262d';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 6500; i++) {
+      const rx = (i * 173 + 7) % size;
+      const ry = (i * 281 + 19) % size;
+      const v = i % 2 === 0 ? 52 : 24;
+      ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},0.28)`;
+      ctx.fillRect(rx, ry, 2, 2);
+    }
+  };
+
+  const drawSiding = (ctx, size, baseR, baseG, baseB) => {
+    ctx.fillStyle = `rgb(${baseR},${baseG},${baseB})`;
+    ctx.fillRect(0, 0, size, size);
+    const planks = 12;
+    const ph = size / planks;
+    for (let p = 0; p < planks; p++) {
+      const y = p * ph;
+      const d = ((p * 17) % 12) - 6;
+      ctx.fillStyle = `rgb(${baseR + d},${baseG + d},${baseB + d})`;
+      ctx.fillRect(0, y, size, ph - 3);
+      ctx.fillStyle = 'rgba(18,20,24,0.28)';
+      ctx.fillRect(0, y + ph - 3, size, 3);
+      ctx.fillStyle = 'rgba(255,252,245,0.08)';
+      ctx.fillRect(0, y, size, 2);
+    }
+  };
+
+  const drawBrick = (ctx, size, baseR, baseG, baseB) => {
+    ctx.fillStyle = '#524b45';
+    ctx.fillRect(0, 0, size, size);
+    const rows = 12;
+    const cols = 6;
+    const rh = size / rows;
+    const cw = size / cols;
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * (cw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const d = ((r * 19 + c * 37) % 18) - 9;
+        ctx.fillStyle = `rgb(${baseR + d},${baseG + d},${baseB + d})`;
+        ctx.fillRect(c * cw + off + 2, r * rh + 2, cw - 4, rh - 4);
+      }
+    }
+  };
+
+  const drawShingles = (ctx, size) => {
+    ctx.fillStyle = '#252930';
+    ctx.fillRect(0, 0, size, size);
+    const rows = 12;
+    const cols = 8;
+    const rh = size / rows;
+    const cw = size / cols;
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * (cw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const v = 42 + ((r * 13 + c * 29) % 14);
+        ctx.fillStyle = `rgb(${v},${v + 4},${v + 9})`;
+        ctx.fillRect(c * cw + off + 1, r * rh + 1, cw - 2, rh - 2);
+      }
+    }
+  };
+
+  const drawConcrete = (ctx, size) => {
+    ctx.fillStyle = '#8b8a84';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = 'rgba(30,32,36,0.22)';
+    for (let i = 0; i < size; i += 128) {
+      ctx.fillRect(0, i, size, 3);
+      ctx.fillRect(i, 0, 3, size);
+    }
+    for (let i = 0; i < 3200; i++) {
+      const rx = (i * 157) % size;
+      const ry = (i * 263) % size;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,250,0.08)' : 'rgba(30,30,35,0.1)';
+      ctx.fillRect(rx, ry, 2, 2);
+    }
+  };
+
+  const mGrass = makeMat({ map: makeTex(drawLawn, 20, 20), roughness: 0.96, metalness: 0.0 });
+  const mAsphalt = makeMat({
+    map: makeTex(drawAsphalt, 4, 16),
+    roughness: 0.94,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const mRoadLine = makeMat({ color: 0xc8a33a, roughness: 0.78, polygonOffset: true, polygonOffsetFactor: -2 });
+  const mCrosswalk = makeMat({ color: 0xc9c6be, roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -2 });
+  const mSidewalk = makeMat({ map: makeTex(drawConcrete, 2, 8), roughness: 0.88, metalness: 0.03 });
+  const mBorderWall = makeMat({ map: makeTex((c, s) => drawBrick(c, s, 108, 76, 66), 18, 4), roughness: 0.88, metalness: 0.04 });
+  const mCream = makeMat({ map: makeTex((c, s) => drawSiding(c, s, 166, 158, 142), 2, 2), roughness: 0.84 });
+  const mSlateBlue = makeMat({ map: makeTex((c, s) => drawSiding(c, s, 88, 104, 124), 2, 2), roughness: 0.84 });
+  const mBarnRed = makeMat({ map: makeTex((c, s) => drawSiding(c, s, 128, 66, 62), 2, 2), roughness: 0.84 });
+  const mSage = makeMat({ map: makeTex((c, s) => drawSiding(c, s, 96, 114, 98), 2, 2), roughness: 0.84 });
+  const mOchre = makeMat({ map: makeTex((c, s) => drawSiding(c, s, 154, 134, 92), 2, 2), roughness: 0.84 });
+  const mHouseBrick = makeMat({ map: makeTex((c, s) => drawBrick(c, s, 128, 76, 64), 2, 2), roughness: 0.86 });
+  const mShingle = makeMat({ map: makeTex(drawShingles, 3, 3), roughness: 0.9, metalness: 0.04 });
+  const mWood = this.mats.wood;
+  const mTrim = makeMat({ color: 0xd9d4c8, roughness: 0.75 });
+  const mFence = makeMat({ color: 0x6b523b, roughness: 0.88 });
+  const mIron = makeMat({ color: 0x1c2028, roughness: 0.58, metalness: 0.68 });
+  const mWindowLit = makeMat({ color: 0xffd78a, emissive: 0xff9f38, emissiveIntensity: 0.95, roughness: 0.25 });
+  const mWindowDark = makeMat({ color: 0x1b2636, roughness: 0.2, metalness: 0.35 });
+  const mCarRed = makeMat({ color: 0x8f2d2d, roughness: 0.42, metalness: 0.35 });
+  const mCarBlue = makeMat({ color: 0x2c4b6e, roughness: 0.42, metalness: 0.35 });
+  const mVanWhite = makeMat({ color: 0xc8c5bc, roughness: 0.55, metalness: 0.15 });
+  const mSteelTank = makeMat({ color: 0x6f7b86, roughness: 0.62, metalness: 0.45 });
+
+  // Local Haunted-Castle-style 3D helpers
+  const addBox = (cx, baseY, cz, w, h, d, mat, collide = true, castShadow = true) => {
+    return this._addBox(cx, baseY, cz, w, h, d, mat, collide, castShadow);
+  };
+  const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, castShadow = true) => {
+    return this._addBox(
+      (x0 + x1) * 0.5,
+      y0,
+      (z0 + z1) * 0.5,
+      x1 - x0,
+      y1 - y0,
+      z1 - z0,
+      mat,
+      collide,
+      castShadow
+    );
+  };
+  const pedestal = (cx, topY, cz, w, d, h = 0.45) => {
+    this._addPedestal(cx, topY, cz, w, d, h);
+  };
+  const ramp = (x0, x1, z0, z1, baseY, topY, dir, mat) => {
+    this._addWedgeRamp(x0, x1, z0, z1, baseY, topY, dir, mat);
+  };
+  const addHouseBody = (x0, x1, topY, z0, z1, wallMat, faceSide = 0, litMask = 1) => {
+    // Solid 3D house body with a crisp 0.30m dark shingle roof cap flush at topY
+    const bodyH = topY - 0.30;
+    span(x0, x1, 0, bodyH, z0, z1, wallMat, true, true);
+    span(x0, x1, bodyH, topY, z0, z1, mShingle, true, true);
+    // Decorative 3D roof overhang trim & street-facing glowing windows (non-colliding)
+    const cx = (x0 + x1) * 0.5;
+    const cz = (z0 + z1) * 0.5;
+    const w = x1 - x0;
+    const d = z1 - z0;
+    addBox(cx, bodyH - 0.08, cz, w + 0.36, 0.16, d + 0.36, mTrim, false, false);
+    if (faceSide !== 0) {
+      const wx = faceSide > 0 ? x1 + 0.05 : x0 - 0.05;
+      const rows = topY >= 5.0 ? [1.6, 3.6] : [1.5];
+      const cols = d >= 9.0 ? [cz - 2.6, cz, cz + 2.6] : [cz - 1.5, cz + 1.5];
+      rows.forEach((wy, rIdx) => {
+        cols.forEach((wz, cIdx) => {
+          const isLit = ((rIdx * 3 + cIdx + litMask) % 2) === 0;
+          addBox(wx, wy, wz, 0.12, 1.1, 1.1, isLit ? mWindowLit : mWindowDark, false, false);
+        });
+      });
+    }
+  };
+  const addStreetLamp = (x, baseY, z, armDirX, armDirZ) => {
+    // Solid 3D iron pole (collides) + overhanging arm + glowing sodium lamp head + fog halo
+    addBox(x, baseY, z, 0.34, 5.8, 0.34, mIron, true, true);
+    const armLen = 1.45;
+    const ax = x + armDirX * (armLen * 0.5);
+    const az = z + armDirZ * (armLen * 0.5);
+    addBox(ax, baseY + 5.65, az, armDirX !== 0 ? armLen : 0.14, 0.14, armDirZ !== 0 ? armLen : 0.14, mIron, false, false);
+    const lx = x + armDirX * armLen;
+    const lz = z + armDirZ * armLen;
+    addBox(lx, baseY + 5.38, lz, 0.44, 0.28, 0.44, this.mats.lanternGlass, false, false);
+    addBox(lx, baseY + 5.66, lz, 0.56, 0.12, 0.56, mIron, false, false);
+    const haloMat = new THREE.SpriteMaterial({
+      map: this.lanternHaloTex,
+      color: 0xffb347,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.set(lx, baseY + 5.32, lz);
+    halo.scale.set(3.2, 3.2, 1);
+    this.scene.add(halo);
+    this._spawned.push(halo);
+    this.wallLanterns.push({
+      lightPos: new THREE.Vector3(lx, baseY + 4.9, lz),
+      halo,
+      phase: Math.random() * Math.PI * 2,
+      speed: 2.8 + Math.random() * 2.0,
+    });
+  };
+  const node = (id, x, y, z, foot = false) => {
+    this.cityNodes.push({ id, x, y, z, foot });
+  };
+  const edge = (a, b, type = 'walk') => {
+    this.cityEdges.push([a, b, type]);
+  };
+  const powerup = (x, y, z) => {
+    this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+  };
+
+  // =========================================================================
+  // 0. 100x100m SUBURBAN LAWN, PERIMETER BRICK WALLS & ASPHALT ROADS
+  // =========================================================================
+  addBox(0, -1.0, 0, 100, 1.0, 100, mGrass, true, false);
+
+  const wallH = 18.0;
+  const pilasterH = 19.2;
+  addBox(0, 0, -50.5, 102, wallH, 1.0, mBorderWall, true, false);
+  addBox(0, 0, 50.5, 102, wallH, 1.0, mBorderWall, true, false);
+  addBox(-50.5, 0, 0, 1.0, wallH, 102, mBorderWall, true, false);
+  addBox(50.5, 0, 0, 1.0, wallH, 102, mBorderWall, true, false);
+  for (let i = -45; i <= 45; i += 10) {
+    addBox(i, 0, -49.7, 1.4, pilasterH, 1.4, mTrim, true, false);
+    addBox(i, 0, 49.7, 1.4, pilasterH, 1.4, mTrim, true, false);
+    addBox(-49.7, 0, i, 1.4, pilasterH, 1.4, mTrim, true, false);
+    addBox(49.7, 0, i, 1.4, pilasterH, 1.4, mTrim, true, false);
+  }
+
+  // Main N-S Asphalt Street (x: -8..8) & E-W Cross-Street (z: 22..32)
+  span(-8.0, 8.0, 0.01, 0.05, -49.0, 49.0, mAsphalt, false, false);
+  span(-49.0, 49.0, 0.015, 0.055, 22.0, 32.0, mAsphalt, false, false);
+
+  // Dashed yellow centerlines & intersection crosswalks
+  for (let z = -44; z <= 44; z += 6) {
+    if (z > 19 && z < 35) continue;
+    addBox(0, 0.05, z, 0.24, 0.02, 3.0, mRoadLine, false, false);
+  }
+  for (let x = -44; x <= 44; x += 6) {
+    if (x > -11 && x < 11) continue;
+    addBox(x, 0.055, 27.0, 3.0, 0.02, 0.24, mRoadLine, false, false);
+  }
+  for (let x = -6.0; x <= 6.0; x += 2.0) {
+    addBox(x, 0.055, 21.0, 0.9, 0.02, 2.2, mCrosswalk, false, false);
+    addBox(x, 0.055, 33.0, 0.9, 0.02, 2.2, mCrosswalk, false, false);
+  }
+
+  // Raised 3D Concrete Sidewalks (0.20m curbs — smooth step-up)
+  span(-11.5, -8.0, 0, 0.20, -46.0, 22.0, mSidewalk, true, false);
+  span(8.0, 11.5, 0, 0.20, -46.0, 22.0, mSidewalk, true, false);
+  span(-11.5, -8.0, 0, 0.20, 32.0, 46.0, mSidewalk, true, false);
+  span(8.0, 11.5, 0, 0.20, 32.0, 46.0, mSidewalk, true, false);
+
+  // 10 Glowing 3D Neighborhood Streetlamps
+  addStreetLamp(-10.8, 0.20, -36.0, 1, 0);
+  addStreetLamp(10.8, 0.20, -36.0, -1, 0);
+  addStreetLamp(-10.8, 0.20, -16.0, 1, 0);
+  addStreetLamp(10.8, 0.20, -16.0, -1, 0);
+  addStreetLamp(-10.8, 0.20, 4.0, 1, 0);
+  addStreetLamp(10.8, 0.20, 4.0, -1, 0);
+  addStreetLamp(-10.8, 0.20, 35.0, 1, 0);
+  addStreetLamp(10.8, 0.20, 35.0, -1, 0);
+  addStreetLamp(-30.0, 0.0, 21.0, 0, 1);
+  addStreetLamp(30.0, 0.0, 21.0, 0, 1);
+
+  // Parked 3D Cars & Delivery Van on the Streets (vaultable juke cover)
+  span(-7.4, -5.2, 0, 0.85, -11.0, -6.0, mCarBlue);
+  span(-7.2, -5.4, 0.85, 1.45, -9.8, -7.2, mWindowDark);
+  span(5.2, 7.4, 0, 0.85, 3.0, 8.0, mCarRed);
+  span(5.4, 7.2, 0.85, 1.45, 4.2, 6.8, mWindowDark);
+  span(-17.0, -12.6, 0, 2.3, 25.5, 28.5, mVanWhite);
+  span(-12.6, -10.8, 0, 1.25, 25.7, 28.3, mCarBlue);
+
+  // =========================================================================
+  // 1. WEST ROW HOUSES (x: -29..-16, z: -34..14) — Walkable Rooftop Line
+  // =========================================================================
+  addHouseBody(-23.0, -16.0, 3.0, 8.0, 14.0, mCream, 1, 0);
+  ramp(-21.2, -17.8, 14.0, 20.5, 0, 3.0, '-z', mWood);
+  addHouseBody(-29.0, -16.0, 5.4, -2.0, 8.0, mCream, 1, 1);
+  ramp(-22.5, -19.0, 8.0, 13.2, 3.0, 5.4, '-z', mWood);
+  span(-28.6, -27.2, 5.4, 7.2, -1.6, -0.2, mHouseBrick);
+
+  addHouseBody(-29.0, -16.0, 5.4, -18.0, -8.0, mSlateBlue, 1, 0);
+  span(-23.2, -21.6, 5.0, 5.4, -8.0, -2.0, mWood);
+  addBox(-22.4, 0, -5.0, 0.8, 5.0, 0.8, mFence);
+  addHouseBody(-36.0, -29.0, 2.8, -16.0, -10.0, mSlateBlue, 0, 0);
+  ramp(-34.2, -30.8, -10.0, -3.5, 0, 2.8, '-z', mWood);
+  ramp(-35.8, -29.0, -15.2, -12.0, 2.8, 5.4, '+x', mWood);
+
+  addHouseBody(-29.0, -16.0, 5.8, -34.0, -24.0, mBarnRed, 1, 1);
+  pedestal(-22.5, 5.6, -21.0, 2.8, 2.8, 0.45);
+
+  // =========================================================================
+  // 2. OVERHEAD STREET FOOTBRIDGE (x: -16..16, z: -30.5..-27.5, top y = 5.8m)
+  // =========================================================================
+  span(-16.0, 16.0, 5.3, 5.8, -30.5, -27.5, mWood);
+  span(-10.8, -9.2, 0.20, 5.3, -30.5, -27.5, mSidewalk);
+  span(9.2, 10.8, 0.20, 5.3, -30.5, -27.5, mSidewalk);
+
+  // =========================================================================
+  // 3. EAST ROW HOUSES (x: 16..29, z: -34..14) — Walkable Rooftop Line
+  // =========================================================================
+  addHouseBody(16.0, 23.0, 3.0, 8.0, 14.0, mSage, -1, 1);
+  ramp(17.8, 21.2, 14.0, 20.5, 0, 3.0, '-z', mWood);
+  addHouseBody(16.0, 29.0, 5.4, -2.0, 8.0, mSage, -1, 0);
+  ramp(19.0, 22.5, 8.0, 13.2, 3.0, 5.4, '-z', mWood);
+  span(27.2, 28.6, 5.4, 7.2, -1.6, -0.2, mHouseBrick);
+
+  addHouseBody(16.0, 29.0, 5.4, -18.0, -8.0, mHouseBrick, -1, 1);
+  span(21.6, 23.2, 5.0, 5.4, -8.0, -2.0, mWood);
+  addBox(22.4, 0, -5.0, 0.8, 5.0, 0.8, mFence);
+  addHouseBody(29.0, 36.0, 3.0, -16.0, -10.0, mHouseBrick, 0, 0);
+  ramp(30.8, 34.2, -10.0, -3.5, 0, 3.0, '-z', mWood);
+  ramp(29.0, 35.8, -15.2, -12.0, 3.0, 5.4, '-x', mWood);
+
+  addHouseBody(16.0, 29.0, 5.8, -34.0, -24.0, mOchre, -1, 0);
+  pedestal(22.5, 5.6, -21.0, 2.8, 2.8, 0.45);
+
+  // =========================================================================
+  // 4. NW NEIGHBORHOOD WATER TOWER (Summit 10.6m) & WEST BACKYARD WORKSHOP
+  // =========================================================================
+  span(-40.3, -36.7, 0, 10.2, -35.8, -32.2, mSteelTank);
+  span(-41.1, -35.9, 10.2, 10.6, -36.6, -31.4, mTrim);
+  for (const [px, pz] of [[-40.7, -36.2], [-36.3, -36.2], [-40.7, -31.8], [-36.3, -31.8]]) {
+    addBox(px, 10.6, pz, 0.55, 3.4, 0.55, mIron);
+  }
+  span(-41.1, -35.9, 14.0, 14.6, -36.6, -31.4, mSteelTank);
+
+  const tankBody = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.35, 3.2, 14), mSteelTank);
+  tankBody.position.set(-38.5, 16.2, -34.0);
+  tankBody.castShadow = true;
+  this.scene.add(tankBody);
+  this._spawned.push(tankBody);
+  this._dynGeos.push(tankBody.geometry);
+
+  const tankRoof = new THREE.Mesh(new THREE.ConeGeometry(2.55, 1.8, 14), mShingle);
+  tankRoof.position.set(-38.5, 18.7, -34.0);
+  tankRoof.castShadow = true;
+  this.scene.add(tankRoof);
+  this._spawned.push(tankRoof);
+  this._dynGeos.push(tankRoof.geometry);
+
+  pedestal(-32.2, 6.4, -29.8, 2.6, 2.6, 0.45);
+  pedestal(-33.6, 7.5, -33.4, 2.6, 2.6, 0.45);
+  pedestal(-35.8, 8.6, -37.2, 2.6, 2.6, 0.45);
+  pedestal(-39.6, 9.6, -37.8, 2.6, 2.6, 0.45);
+
+  pedestal(-40.6, 8.8, -28.6, 2.8, 2.8, 0.45);
+  pedestal(-41.0, 6.6, -24.0, 2.8, 2.8, 0.45);
+  addHouseBody(-44.0, -38.0, 4.8, -20.0, -8.0, mBarnRed, 1, 0);
+  ramp(-42.6, -39.4, -8.0, 3.0, 0, 4.8, '-z', mWood);
+
+  // =========================================================================
+  // 5. EAST BACKYARD SHED HURDLE LANE & TREEHOUSE DECK (x: 34..45)
+  // =========================================================================
+  ramp(34.0, 38.8, 13.5, 16.7, 0, 1.4, '+x', mWood);
+  addBox(40.3, 0, 15.1, 3.0, 1.4, 2.8, mFence);
+  addBox(41.5, 0, 10.8, 3.0, 2.2, 2.8, mWood);
+  addBox(41.5, 0, 6.2, 3.0, 3.0, 2.8, mFence);
+  addBox(41.5, 0, 1.6, 3.0, 3.8, 2.8, mWood);
+  addHouseBody(38.0, 45.0, 4.6, -12.0, -2.0, mWood, -1, 1);
+  ramp(39.8, 43.2, -23.0, -12.0, 0, 4.6, '+z', mWood);
+
+  // =========================================================================
+  // 6. SOUTH CUL-DE-SAC HOUSES, SOUTH OVERPASS & BACKYARD FENCES (z: 34..43)
+  // =========================================================================
+  addHouseBody(-29.0, -16.0, 4.2, 34.0, 43.0, mOchre, 1, 1);
+  ramp(-36.8, -29.0, 36.8, 40.0, 0, 4.2, '+x', mWood);
+  addHouseBody(16.0, 29.0, 4.2, 34.0, 43.0, mSlateBlue, -1, 0);
+  ramp(29.0, 36.8, 36.8, 40.0, 0, 4.2, '-x', mWood);
+
+  span(-10.0, 10.0, 4.1, 4.6, 36.5, 40.5, mWood);
+  span(-10.0, -8.6, 0.20, 4.1, 36.5, 40.5, mSidewalk);
+  span(8.6, 10.0, 0.20, 4.1, 36.5, 40.5, mSidewalk);
+  pedestal(-13.0, 4.4, 38.5, 2.8, 2.8, 0.45);
+  pedestal(13.0, 4.4, 38.5, 2.8, 2.8, 0.45);
+
+  addBox(-34.0, 0, 11.0, 0.6, 1.15, 7.0, mFence);
+  addBox(34.0, 0, 11.0, 0.6, 1.15, 7.0, mFence);
+
+  // =========================================================================
+  // 7. 3D PARKOUR NAVIGATION GRAPH (100% Connected to Ground NavGrid)
+  // =========================================================================
+  node('g_spawn', 0, 0, 10, true);
+  node('g_road_n', 0, 0, -29, true);
+  node('g_cross_c', 0, 0, 27, true);
+  node('g_road_s', 0, 0, 38.5, true);
+
+  // West Row Houses
+  node('w1_r_bot', -19.5, 0, 21.2, true);
+  node('w1_gar', -19.5, 3.0, 11.0);
+  node('w1_roof_s', -20.8, 5.4, 6.2);
+  node('w1_roof_n', -22.4, 5.4, -0.8);
+  node('w1_br_m', -22.4, 5.4, -5.0);
+  node('w2_roof_s', -22.4, 5.4, -9.5);
+  node('w2_roof_w', -27.5, 5.4, -13.6);
+  node('w2_roof_n', -22.5, 5.4, -16.8);
+  node('w2_sun_bot', -32.5, 0, -2.8, true);
+  node('w2_sun_top', -34.0, 2.8, -13.6);
+  node('w23_pad', -22.5, 5.6, -21.0);
+  node('w3_roof_s', -22.5, 5.8, -25.2);
+  node('w3_roof_e', -17.2, 5.8, -29.0);
+  node('w3_roof_w', -27.8, 5.8, -29.2);
+
+  edge('w1_r_bot', 'w1_gar', 'ramp');
+  edge('w1_gar', 'w1_roof_s', 'ramp');
+  edge('w1_roof_s', 'w1_roof_n', 'walk');
+  edge('w1_roof_n', 'w1_br_m', 'beam');
+  edge('w1_br_m', 'w2_roof_s', 'beam');
+  edge('w2_roof_s', 'w2_roof_w', 'walk');
+  edge('w2_roof_s', 'w2_roof_n', 'walk');
+  edge('w2_sun_bot', 'w2_sun_top', 'ramp');
+  edge('w2_sun_top', 'w2_roof_w', 'ramp');
+  edge('w2_roof_n', 'w23_pad', 'jump');
+  edge('w23_pad', 'w3_roof_s', 'jump');
+  edge('w3_roof_s', 'w3_roof_e', 'walk');
+  edge('w3_roof_s', 'w3_roof_w', 'walk');
+
+  // Overhead Street Footbridge (5.8m)
+  node('fb_c', 0, 5.8, -29.0);
+  edge('w3_roof_e', 'fb_c', 'walk');
+  edge('fb_c', 'g_road_n', 'drop');
+
+  // East Row Houses
+  node('e1_r_bot', 19.5, 0, 21.2, true);
+  node('e1_gar', 19.5, 3.0, 11.0);
+  node('e1_roof_s', 20.8, 5.4, 6.2);
+  node('e1_roof_n', 22.4, 5.4, -0.8);
+  node('e1_br_m', 22.4, 5.4, -5.0);
+  node('e2_roof_s', 22.4, 5.4, -9.5);
+  node('e2_roof_e', 27.5, 5.4, -13.6);
+  node('e2_roof_n', 22.5, 5.4, -16.8);
+  node('e2_car_bot', 32.5, 0, -2.8, true);
+  node('e2_car_top', 34.0, 3.0, -13.6);
+  node('e23_pad', 22.5, 5.6, -21.0);
+  node('e3_roof_s', 22.5, 5.8, -25.2);
+  node('e3_roof_w', 17.2, 5.8, -29.0);
+
+  edge('e1_r_bot', 'e1_gar', 'ramp');
+  edge('e1_gar', 'e1_roof_s', 'ramp');
+  edge('e1_roof_s', 'e1_roof_n', 'walk');
+  edge('e1_roof_n', 'e1_br_m', 'beam');
+  edge('e1_br_m', 'e2_roof_s', 'beam');
+  edge('e2_roof_s', 'e2_roof_e', 'walk');
+  edge('e2_roof_s', 'e2_roof_n', 'walk');
+  edge('e2_car_bot', 'e2_car_top', 'ramp');
+  edge('e2_car_top', 'e2_roof_e', 'ramp');
+  edge('e2_roof_n', 'e23_pad', 'jump');
+  edge('e23_pad', 'e3_roof_s', 'jump');
+  edge('e3_roof_s', 'e3_roof_w', 'walk');
+  edge('fb_c', 'e3_roof_w', 'walk');
+
+  // NW Water Tower & West Backyard Workshop
+  node('wt_1', -32.2, 6.4, -29.8);
+  node('wt_2', -33.6, 7.5, -33.4);
+  node('wt_3', -35.8, 8.6, -37.2);
+  node('wt_4', -39.6, 9.6, -37.8);
+  node('wt_sum', -38.5, 10.6, -34.0);
+  node('wt_sum_s', -39.2, 10.6, -32.4);
+  node('wt_ex1', -40.6, 8.8, -28.6);
+  node('wt_ex2', -41.0, 6.6, -24.0);
+  node('wb_n', -41.0, 4.8, -18.8);
+  node('wb_s', -41.0, 4.8, -9.0);
+  node('wb_r_bot', -41.0, 0, 3.8, true);
+
+  edge('w3_roof_w', 'wt_1', 'jump');
+  edge('wt_1', 'wt_2', 'jump');
+  edge('wt_2', 'wt_3', 'jump');
+  edge('wt_3', 'wt_4', 'jump');
+  edge('wt_4', 'wt_sum', 'jump');
+  edge('wt_sum', 'wt_sum_s', 'walk');
+  edge('wt_sum_s', 'wt_ex1', 'jump');
+  edge('wt_ex1', 'wt_ex2', 'drop');
+  edge('wt_ex2', 'wb_n', 'drop');
+  edge('wb_n', 'wb_s', 'walk');
+  edge('wb_s', 'wb_r_bot', 'ramp');
+
+  // East Backyard Shed Hurdles & Treehouse Deck
+  node('es_k_bot', 33.2, 0, 15.1, true);
+  node('es_1', 40.3, 1.4, 15.1);
+  node('es_2', 41.5, 2.2, 10.8);
+  node('es_3', 41.5, 3.0, 6.2);
+  node('es_4', 41.5, 3.8, 1.6);
+  node('et_s', 41.5, 4.6, -3.2);
+  node('et_n', 41.5, 4.6, -11.0);
+  node('et_r_bot', 41.5, 0, -23.8, true);
+
+  edge('es_k_bot', 'es_1', 'ramp');
+  edge('es_1', 'es_2', 'jump');
+  edge('es_2', 'es_3', 'jump');
+  edge('es_3', 'es_4', 'jump');
+  edge('es_4', 'et_s', 'jump');
+  edge('et_s', 'et_n', 'walk');
+  edge('et_n', 'et_r_bot', 'ramp');
+
+  // South Cul-de-Sac Houses & South Overpass
+  node('sw_r_bot', -37.6, 0, 38.4, true);
+  node('sw_roof_w', -27.5, 4.2, 38.5);
+  node('sw_roof_e', -17.2, 4.2, 38.5);
+  node('sw_pad', -13.0, 4.4, 38.5);
+  node('so_w', -8.8, 4.6, 38.5);
+  node('so_c', 0, 4.6, 38.5);
+  node('so_e', 8.8, 4.6, 38.5);
+  node('se_pad', 13.0, 4.4, 38.5);
+  node('se_roof_w', 17.2, 4.2, 38.5);
+  node('se_roof_e', 27.5, 4.2, 38.5);
+  node('se_r_bot', 37.6, 0, 38.4, true);
+
+  edge('sw_r_bot', 'sw_roof_w', 'ramp');
+  edge('sw_roof_w', 'sw_roof_e', 'walk');
+  edge('sw_roof_e', 'sw_pad', 'jump');
+  edge('sw_pad', 'so_w', 'jump');
+  edge('so_w', 'so_c', 'walk');
+  edge('so_c', 'so_e', 'walk');
+  edge('so_e', 'se_pad', 'jump');
+  edge('se_pad', 'se_roof_w', 'jump');
+  edge('se_roof_w', 'se_roof_e', 'walk');
+  edge('se_roof_e', 'se_r_bot', 'ramp');
+  edge('so_c', 'g_road_s', 'drop');
+
+  // =========================================================================
+  // 8. POWER-UP SPAWNS (22 balanced street, roof & landmark spots)
+  // =========================================================================
+  powerup(0, 0, -6.0);         // Main Street center
+  powerup(0, 0, 27.0);         // 4-Way Intersection center
+  powerup(0, 0, -40.0);        // North Main Street
+  powerup(-22.5, 5.4, 3.0);    // House W1 Roof
+  powerup(-22.5, 5.4, -13.0);  // House W2 Roof
+  powerup(-22.5, 5.8, -29.0);  // House W3 Roof
+  powerup(22.5, 5.4, 3.0);     // House E1 Roof
+  powerup(22.5, 5.4, -13.0);   // House E2 Roof
+  powerup(22.5, 5.8, -29.0);   // House E3 Roof
+  powerup(0, 5.8, -29.0);      // Overhead Street Footbridge
+  powerup(-38.5, 10.6, -34.0); // NW Water Tower Catwalk Summit
+  powerup(-41.0, 4.8, -14.0);  // West Backyard Workshop Roof
+  powerup(41.5, 4.6, -7.0);    // East Backyard Treehouse Deck
+  powerup(-22.5, 4.2, 38.5);   // House SW Roof
+  powerup(22.5, 4.2, 38.5);    // House SE Roof
+  powerup(0, 4.6, 38.5);       // South Street Overpass
+  powerup(-32.5, 2.8, -13.0);  // West Sunroom Roof
+  powerup(32.5, 3.0, -13.0);   // East Carport Roof
+  powerup(-19.5, 3.0, 11.0);   // House W1 Garage Roof
+  powerup(19.5, 3.0, 11.0);    // House E1 Garage Roof
+  powerup(-28.0, 0, 27.0);     // West Cross-Street
+  powerup(28.0, 0, 27.0);      // East Cross-Street
+}
+
       loadMap(id, seed = 1) {
-        const known = ['castle', 'cathedral'];
+        const known = ['castle', 'cathedral', 'hollow'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral' };
+        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -4942,6 +5532,10 @@ _buildShatteredCathedral() {
         }
         if (nextId === 'cathedral') {
           this._buildShatteredCathedral();
+          return true;
+        }
+        if (nextId === 'hollow') {
+          this._buildHollowLane();
           return true;
         }
         return true;
@@ -6446,7 +7040,7 @@ _buildShatteredCathedral() {
         this.edgePenalties = new Map();
         this._buildGroundNavGrid();
         if (mode === 'castle') this._buildParkourGraph();
-        else if (mode === 'cathedral') this._buildCityParkour();
+        else if (mode === 'cathedral' || mode === 'hollow') { this._buildCityParkour(); this._buildAutoParkour(); this._stitchVerticalLinks(); this._stitchWideLinks(); }
         else this._buildAutoParkour();
         this._stitchAutoDrops();
       }
@@ -6474,13 +7068,41 @@ _buildShatteredCathedral() {
       _buildCityParkour() {
         const nodes = world.cityNodes || [];
         const edges = world.cityEdges || [];
-        for (const n of nodes) this.addNode(n.id, n.x, n.y, n.z);
+        // Declared graphs are authored blind, and a lying edge is worse than
+        // a missing one: a "walk" edge across a void or a ramp edge through
+        // a wall sends bots marching off ledges. Validate every node and
+        // edge against the real physics before admitting it; the auto
+        // parkour net (built alongside) fills the gaps with geometry-true
+        // nodes and links.
+        const kept = new Set();
+        for (const n of nodes) {
+          const g = this.physics.getGroundHeightBelow(n.x, n.z, n.y + 0.6, 0.3);
+          if (!isFinite(g) || Math.abs(n.y - g) > 0.6) continue;
+          if (!this.physics.hasHeadroom(n.x, g + 0.05, n.z, 0.34, 1.7)) continue;
+          this.addNode(n.id, n.x, g, n.z);
+          kept.add(n.id);
+        }
         for (const e of edges) {
-          if (!this.nodeMap.get(e[0]) || !this.nodeMap.get(e[1])) continue;
-          this.addEdge(e[0], e[1], e[2] || 'walk', true);
+          const a = this.nodeMap.get(e[0]);
+          const b = this.nodeMap.get(e[1]);
+          if (!a || !b) continue;
+          const type = e[2] || 'walk';
+          const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+          const dy = b.pos.y - a.pos.y;
+          if (type === 'jump') {
+            if (hd > 5.0 || dy > 2.2) continue;
+            if (dy < -1.2) { this.addEdge(e[0], e[1], 'drop', false); continue; }
+            this.addEdge(e[0], e[1], 'jump', true);
+          } else if (type === 'drop') {
+            if (dy > -0.4 || hd > 6.5) continue;
+            this.addEdge(e[0], e[1], 'drop', false);
+          } else {
+            if (!this.hasWalkCorridor(a.pos, b.pos, 0.3)) continue;
+            this.addEdge(e[0], e[1], type, true);
+          }
         }
         for (const n of nodes) {
-          if (!n.foot) continue;
+          if (!n.foot || !kept.has(n.id)) continue;
           this._stitchToGround(n.id, 8, 4, 'walk', true);
         }
       }
@@ -6532,6 +7154,205 @@ _buildShatteredCathedral() {
             added++;
             if (added >= 2) break;
           }
+        }
+      }
+
+      // Vertical stitching for the authored maps (cathedral / hollow lane).
+      // Their floors are islands to the other passes: level rises of
+      // 2.8-3.2m exceed the auto net's walk (0.55) and jump (1.2) link caps,
+      // and the corridor check rejects real stairs/ramps whose samples step
+      // too coarsely, so validated declared nodes can end up with no route
+      // in at all. Profile the REAL ground between nearby node pairs on
+      // different levels and admit the link the geometry supports: a
+      // smooth profile is a ramp/stair, one clean wall step is a jump, a
+      // clear fall is a one-way drop.
+      _stitchVerticalLinks() {
+        const CELL = 3.4;
+        const cells = new Map();
+        const ckey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+        for (const n of this.nodes) {
+          const k = ckey(n.pos.x, n.pos.z);
+          let arr = cells.get(k);
+          if (!arr) { arr = []; cells.set(k, arr); }
+          arr.push(n);
+        }
+        const connected = new Set();
+        for (const [id, edges] of this.adj) {
+          for (const e of edges) connected.add(`${id}|${e.to}`);
+        }
+        const tried = new Set();
+        for (const a of this.nodes) {
+          const cx = Math.floor(a.pos.x / CELL);
+          const cz = Math.floor(a.pos.z / CELL);
+          for (let ox = -1; ox <= 1; ox++) {
+            for (let oz = -1; oz <= 1; oz++) {
+              const arr = cells.get(`${cx + ox},${cz + oz}`);
+              if (!arr) continue;
+              for (const b of arr) {
+                if (b === a) continue;
+                const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+                if (tried.has(pairKey)) continue;
+                tried.add(pairKey);
+                if (connected.has(`${a.id}|${b.id}`) || connected.has(`${b.id}|${a.id}`)) continue;
+                const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+                if (hd < 0.05 || hd > CELL) continue;
+                // Same-level docking: a declared node whose authored edges
+                // were all pruned still sits on a real floor next to auto
+                // nodes; without a dock it stays an island even though the
+                // net around it is fully connected.
+                if (Math.abs(b.pos.y - a.pos.y) <= 0.55) {
+                  if (this.hasWalkCorridor(a.pos, b.pos, 0.28)) {
+                    this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.16 ? 'ramp' : 'walk', true);
+                  }
+                  continue;
+                }
+                const lo = a.pos.y <= b.pos.y ? a : b;
+                const hi = lo === a ? b : a;
+                const dy = hi.pos.y - lo.pos.y;
+                if (dy < 0.2) continue;
+                this._profileLink(lo, hi, hd, dy);
+              }
+            }
+          }
+        }
+      }
+
+      // Wide pass: authored ramps and gap jumps span farther than 3.4m
+      // (the triforium access ramp climbs 4.2m over an 11m run, sampled by
+      // the auto grid in ~5m hops; the sky-pedestal jumps are 6.05m). The
+      // same profile test decides, just over a longer baseline: a smooth
+      // profile is a ramp, one clean step is a jump, and a clean void with
+      // no mid-level ground is a gap jump. The trajectory solver and the
+      // failed-jump ledger police any link physics disagrees with.
+      _stitchWideLinks() {
+        const CELL = 6.6;
+        const cells = new Map();
+        const ckey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+        for (const n of this.nodes) {
+          const k = ckey(n.pos.x, n.pos.z);
+          let arr = cells.get(k);
+          if (!arr) { arr = []; cells.set(k, arr); }
+          arr.push(n);
+        }
+        const connected = new Set();
+        for (const [id, edges] of this.adj) {
+          for (const e of edges) connected.add(`${id}|${e.to}`);
+        }
+        const tried = new Set();
+        for (const a of this.nodes) {
+          const cx = Math.floor(a.pos.x / CELL);
+          const cz = Math.floor(a.pos.z / CELL);
+          for (let ox = -1; ox <= 1; ox++) {
+            for (let oz = -1; oz <= 1; oz++) {
+              const arr = cells.get(`${cx + ox},${cz + oz}`);
+              if (!arr) continue;
+              for (const b of arr) {
+                if (b === a) continue;
+                const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+                if (tried.has(pairKey)) continue;
+                tried.add(pairKey);
+                if (connected.has(`${a.id}|${b.id}`) || connected.has(`${b.id}|${a.id}`)) continue;
+                const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+                if (hd <= 3.4 || hd > CELL) continue;
+                const lo = a.pos.y <= b.pos.y ? a : b;
+                const hi = lo === a ? b : a;
+                const dy = hi.pos.y - lo.pos.y;
+                if (dy <= 0.55 || dy > 3.6) continue;
+                this._profileLinkWide(lo, hi, hd, dy);
+              }
+            }
+          }
+        }
+      }
+
+      _profileLinkWide(lo, hi, hd, dy) {
+        const steps = Math.max(2, Math.ceil(hd / 0.4));
+        const prof = [lo.pos.y];
+        let complete = true;
+        let midLevel = false;
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const px = lo.pos.x + (hi.pos.x - lo.pos.x) * t;
+          const pz = lo.pos.z + (hi.pos.z - lo.pos.z) * t;
+          const gy = this.physics.getGroundHeightBelow(px, pz, hi.pos.y + 0.3, 0.16);
+          // Ground far below the lower node is void for this link: the
+          // nave floor 9m under a sky-pedestal gap is not a step, and
+          // counting it as one masked the gap as a down-then-up profile.
+          if (!isFinite(gy) || gy < lo.pos.y - 1.5) { complete = false; prof.push(null); continue; }
+          if (gy > lo.pos.y + 0.35 && gy < hi.pos.y - 0.35) midLevel = true;
+          prof.push(gy);
+        }
+        if (!complete) {
+          // Clean void between the two levels: a running gap jump. Only
+          // from an elevated launch pad: the ledge trigger that fires a
+          // gap jump needs the bot above ground, and from a ground anchor
+          // the repath snap-back strands the bot mid-approach (it never
+          // gets inside trigger range of the far node).
+          if (!midLevel && dy <= 2.2 && lo.pos.y >= 0.7) this.addEdge(lo.id, hi.id, 'jump', true);
+          return;
+        }
+        prof.push(hi.pos.y);
+        let maxUp = 0;
+        let maxDown = 0;
+        let bigSteps = 0;
+        let bigStepSize = 0;
+        let bigStepIdx = -1;
+        for (let i = 1; i < prof.length; i++) {
+          const d = prof[i] - prof[i - 1];
+          if (d > maxUp) maxUp = d;
+          if (d < maxDown) maxDown = d;
+          if (d > 0.62) { bigSteps++; bigStepSize = d; bigStepIdx = i; }
+        }
+        if (maxUp <= 0.62 && maxDown >= -0.62) {
+          this.addEdge(lo.id, hi.id, 'ramp', true);
+        } else if (bigSteps === 1 && bigStepSize >= dy - 0.45 && maxDown >= -0.35 && dy >= 0.5 && dy <= 2.2) {
+          // The wall step must sit within launch-trigger range of BOTH
+          // ends: ~2.4m of the target (standoff) and ~2.65m of the launch
+          // anchor. A step farther from the anchor is a hillside, not a
+          // wall: the bot's approach is blocked by the slope itself and
+          // repath snap-back deadlocks it against the ramp side (Hollow
+          // Lane's garage ramps). Those pairs belong to the foot route.
+          const stepToTarget = hd * (1 - bigStepIdx / steps);
+          const anchorToStep = hd * (bigStepIdx / steps);
+          if (stepToTarget <= 2.4 && anchorToStep <= 2.65) this.addEdge(lo.id, hi.id, 'jump', true);
+        }
+      }
+
+      _profileLink(lo, hi, hd, dy) {
+        const steps = Math.max(2, Math.ceil(hd / 0.4));
+        const prof = [lo.pos.y];
+        let complete = true;
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const px = lo.pos.x + (hi.pos.x - lo.pos.x) * t;
+          const pz = lo.pos.z + (hi.pos.z - lo.pos.z) * t;
+          const gy = this.physics.getGroundHeightBelow(px, pz, hi.pos.y + 0.3, 0.16);
+          if (!isFinite(gy)) { complete = false; break; }
+          prof.push(gy);
+        }
+        if (complete) {
+          prof.push(hi.pos.y);
+          let maxUp = 0;
+          let maxDown = 0;
+          let bigSteps = 0;
+          let bigStepSize = 0;
+          for (let i = 1; i < prof.length; i++) {
+            const d = prof[i] - prof[i - 1];
+            if (d > maxUp) maxUp = d;
+            if (d < maxDown) maxDown = d;
+            if (d > 0.62) { bigSteps++; bigStepSize = d; }
+          }
+          if (maxUp <= 0.62 && maxDown >= -0.62) {
+            this.addEdge(lo.id, hi.id, 'ramp', true);
+            return;
+          }
+          if (bigSteps === 1 && bigStepSize >= dy - 0.45 && maxDown >= -0.35 && dy >= 0.5 && dy <= 2.2) {
+            this.addEdge(lo.id, hi.id, 'jump', true);
+            return;
+          }
+        }
+        if (dy >= 0.5 && dy <= 7.0 && this._isDropClear(hi.pos, lo.pos)) {
+          this.addEdge(hi.id, lo.id, 'drop', false);
         }
       }
 
@@ -7743,8 +8564,12 @@ _buildShatteredCathedral() {
         if (this.grounded && this.activeJump && this.activeJump.tElapsed > 0.05) {
           const aj = this.activeJump;
           if (aj.target.y > aj.start.y + 0.4) {
-            const hd = Math.hypot(this.position.x - aj.target.x, this.position.z - aj.target.z);
-            const madeIt = this.position.y >= aj.target.y - 0.45 || hd < 1.0;
+            // Success requires actually reaching the target's LEVEL: a bot
+            // that lands at the target's footprint but far below it (e.g.
+            // hopping against the wall under a gallery) has failed, and
+            // counting it as success kept the ledger at zero so the bot
+            // retried the identical clipped arc forever.
+            const madeIt = this.position.y >= aj.target.y - 0.45;
             const key = this._jumpKey(aj.target);
             if (madeIt) {
               this._jumpFails.delete(key);
