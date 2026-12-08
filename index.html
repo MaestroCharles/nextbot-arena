@@ -6541,6 +6541,8 @@ _buildHollowLane() {
 
         // Footstep stride accumulator (distance-based, grounded only)
         this.onFootstep = null;
+        // Fired exactly once per actual jump launch in stepPhysics
+        this.onJump = null;
         this._stepAcc = 0;
         this._stepPrevX = this.position.x;
         this._stepPrevZ = this.position.z;
@@ -6731,6 +6733,7 @@ _buildHollowLane() {
             this.grounded = false;
             this.coyoteTimer = 0;
             this.jumpBufferTimer = 0;
+            if (this.onJump) this.onJump();
             this.particles.spawn(
               this.position,
               this.jumpMultiplier > 1.1 ? 7 : 5,
@@ -7239,7 +7242,7 @@ _buildHollowLane() {
         return buf;
       }
 
-      // Faint footstep tap: short filtered noise tick. Sprint steps land a
+      // Footstep tap: short filtered noise tick. Sprint steps land a
       // little lower, louder and longer than walk steps.
       playFootstep(sprinting = false) {
         if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
@@ -7252,7 +7255,7 @@ _buildHollowLane() {
         filter.frequency.value = sprinting ? 340 + Math.random() * 60 : 520 + Math.random() * 90;
         filter.Q.value = 1.1;
         const gain = this.ctx.createGain();
-        const peak = sprinting ? 0.075 : 0.048;
+        const peak = sprinting ? 0.19 : 0.13;
         const dur = sprinting ? 0.085 : 0.06;
         gain.gain.setValueAtTime(0.001, now);
         gain.gain.linearRampToValueAtTime(peak, now + 0.008);
@@ -7262,6 +7265,30 @@ _buildHollowLane() {
         gain.connect(this.ctx.destination);
         src.start(now, Math.random() * 0.4);
         src.stop(now + dur + 0.02);
+      }
+
+      // Jump whoosh: noise through an upward-sweeping bandpass, ~0.2s.
+      // Level sits between the walk and sprint footstep peaks.
+      playJump() {
+        if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this._noiseBuffer();
+        src.playbackRate.value = 0.9 + Math.random() * 0.2;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = 1.4;
+        filter.frequency.setValueAtTime(420, now);
+        filter.frequency.exponentialRampToValueAtTime(1500, now + 0.16);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now, Math.random() * 0.4);
+        src.stop(now + 0.24);
       }
 
       // Procedural shotgun blast: noise crack + low thump, no audio file
@@ -10369,8 +10396,9 @@ _buildHollowLane() {
     };
     const mobileControls = new MobileControls(controller);
 
-    // --- FOOTSTEPS (local player only; controller only steps during play) ---
+    // --- FOOTSTEPS & JUMP (local player only; controller only steps during play) ---
     controller.onFootstep = (sprinting) => chaseAudio.playFootstep(sprinting);
+    controller.onJump = () => chaseAudio.playJump();
 
     // --- SHOTGUN: bot removal, hitscan, Q-override & HUD ---
     // The primary chaser is a const referenced across the sim, so it is
