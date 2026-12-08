@@ -4315,10 +4315,11 @@
         };
         const cornice = (x0, z0, x1, z1, roof) => {
           const y = roof + 0.02;
-          Q((x0 + x1) * 0.5, y, z1 + 0.12, (x1 - x0) + 0.4, 0.16, 0.28, trim, 'cornice', true);
-          Q((x0 + x1) * 0.5, y, z0 - 0.12, (x1 - x0) + 0.4, 0.16, 0.28, trim, 'cornice', true);
-          Q(x1 + 0.12, y, (z0 + z1) * 0.5, 0.28, 0.16, z1 - z0, trim, 'cornice', true);
-          Q(x0 - 0.12, y, (z0 + z1) * 0.5, 0.28, 0.16, z1 - z0, trim, 'cornice', true);
+          const c = 0.26;
+          Q((x0 + x1) * 0.5, y, z1 + c * 0.5, (x1 - x0) + c * 2, 0.16, c, trim, 'cornice', true);
+          Q((x0 + x1) * 0.5, y, z0 - c * 0.5, (x1 - x0) + c * 2, 0.16, c, trim, 'cornice', true);
+          Q(x1 + c * 0.5, y, (z0 + z1) * 0.5, c, 0.16, z1 - z0, trim, 'cornice', true);
+          Q(x0 - c * 0.5, y, (z0 + z1) * 0.5, c, 0.16, z1 - z0, trim, 'cornice', true);
         };
         const windows = (x0, z0, x1, z1, side) => {
           const vertical = side === 'e' || side === 'w';
@@ -4342,7 +4343,7 @@
           const hz = dir === '+z' ? Math.max(z0, z1) : dir === '-z' ? Math.min(z0, z1) : (z0 + z1) * 0.5;
           const lx = dir === '+x' ? Math.min(x0, x1) : dir === '-x' ? Math.max(x0, x1) : hx;
           const lz = dir === '+z' ? Math.min(z0, z1) : dir === '-z' ? Math.max(z0, z1) : hz;
-          mark(id + '_lo', lx, 0.15, lz, true);
+          mark(id + '_lo', lx, 0, lz, true);
           mark(id + '_hi', hx, top, hz, false);
           join(id + '_lo', id + '_hi', 'ramp');
           if (fromId) join(fromId, id + '_hi', 'walk');
@@ -4355,31 +4356,34 @@
         const white = new THREE.MeshBasicMaterial({ color: 0xf4f6f8 });
         this._themeMats.push(yellow, white);
         Q(0, -1, 0, 100, 1, 100, asphalt, 'floor');
-        for (let z = -8; z <= 22; z += 3.4) Q(0, 0.02, z, 0.22, 0.06, 1.5, yellow, 'paint', true);
+        for (let z = -4.6; z <= 22; z += 3.4) {
+          if (z + 0.75 > 11.95 && z - 0.75 < 14.45) continue;
+          Q(0, 0.02, z, 0.22, 0.06, 1.5, yellow, 'paint', true);
+        }
         for (let i = -4; i <= 4; i++) Q(i * 0.72, 0.02, 13.2, 0.32, 0.06, 2.4, white, 'paint', true);
         Q(0, 0, -50.5, 102, 16, 1, concrete, 'perimeter');
         Q(0, 0, 50.5, 102, 16, 1, concrete, 'perimeter');
-        Q(-50.5, 0, 0, 1, 16, 102, concrete, 'perimeter');
-        Q(50.5, 0, 0, 1, 16, 102, concrete, 'perimeter');
+        Q(-50.5, 0, 0, 1, 16, 100, concrete, 'perimeter');
+        Q(50.5, 0, 0, 1, 16, 100, concrete, 'perimeter');
 
         // West market: hollow shop row on the main street, roof 5.
         shell(-40, 4, -18, 16, 5, brick, [
           { side: 'e', a: 6, b: 10 },
           { side: 'e', a: 12, b: 15 },
         ]);
-        // Broken storefront: sill and header so the pane can be vaulted.
-        span(-18.05, 7.5, -17.7, 8.9, 0, 0.7, brick, []);
-        Q(-17.85, 0.7, 7.05, 0.4, 1.85, 0.7, brick, 'wall');
-        Q(-17.85, 0.7, 9.35, 0.4, 1.85, 0.7, brick, 'wall');
-        Q(-17.85, 2.55, 8.2, 0.4, 2.1, 3.1, brick, 'wall');
+        // Broken storefront: flush with east wall (x: -18.5..-18.0), grounded jambs, vaultable 0.7m sill.
+        Q(-18.25, 0, 8.0, T, 0.7, 2.0, brick, 'wall');
+        Q(-18.25, 0, 6.5, T, 2.55, 1.0, brick, 'wall');
+        Q(-18.25, 0, 9.5, T, 2.55, 1.0, brick, 'wall');
+        Q(-18.25, 2.55, 8.0, T, 2.1, 4.0, brick, 'wall');
         windows(-40, 4, -18, 16, 'w');
         windows(-40, 4, -18, 16, 'n');
         cornice(-40, 4, -18, 16, 5);
-        Q(-14.5, 2.55, 8, 2.6, 0.16, 7, awning, 'awning');
-        Q(-14.05, 0, 6.8, 0.28, 2.55, 0.28, metal, 'post');
-        Q(-14.05, 0, 9.2, 0.28, 2.55, 0.28, metal, 'post');
+        Q(-14.5, 2.5, 8, 2.6, 0.2, 7, awning, 'awning');
+        Q(-14.05, 0, 6.8, 0.28, 2.5, 0.28, metal, 'post');
+        Q(-14.05, 0, 9.2, 0.28, 2.5, 0.28, metal, 'post');
         Q(-20, 3.3, 16.4, 1.6, 0.9, 0.12, sign, 'sign', true);
-        const westAwning = ramp(-13.2, -6, 6, 10, 2.71, '-x', 'w_awn');
+        const westAwning = ramp(-13.2, -6, 6, 10, 2.7, '-x', 'w_awn');
         const westRoof = ramp(-38, -32, -8, 4, 5, '+z', 'w_roof');
         mark('w_roof', -29, 5, 10, false);
         join(westRoof, 'w_roof');
@@ -4390,17 +4394,17 @@
           { side: 'w', a: 6, b: 10 },
           { side: 'w', a: 12, b: 15 },
         ]);
-        span(17.7, 7.5, 18.05, 8.9, 0, 0.7, brick, []);
-        Q(17.85, 0.7, 7.05, 0.4, 1.85, 0.7, brick, 'wall');
-        Q(17.85, 0.7, 9.35, 0.4, 1.85, 0.7, brick, 'wall');
-        Q(17.85, 2.55, 8.2, 0.4, 2.1, 3.1, brick, 'wall');
+        Q(18.25, 0, 8.0, T, 0.7, 2.0, brick, 'wall');
+        Q(18.25, 0, 6.5, T, 2.55, 1.0, brick, 'wall');
+        Q(18.25, 0, 9.5, T, 2.55, 1.0, brick, 'wall');
+        Q(18.25, 2.55, 8.0, T, 3.6, 4.0, brick, 'wall');
         windows(18, 4, 40, 16, 'e');
         cornice(18, 4, 40, 16, 6.5);
-        Q(14.6, 2.7, 8, 2.4, 0.16, 7.2, awning, 'awning');
+        Q(14.6, 2.7, 8, 2.4, 0.2, 7.2, awning, 'awning');
         Q(15.0, 0, 6.6, 0.28, 2.7, 0.28, metal, 'post');
         Q(15.0, 0, 9.4, 0.28, 2.7, 0.28, metal, 'post');
         Q(22, 3.6, 3.6, 1.8, 1.0, 0.12, sign, 'sign', true);
-        const eastAwning = ramp(6, 13.4, 6, 10, 2.86, '+x', 'e_awn');
+        const eastAwning = ramp(6, 13.4, 6, 10, 2.9, '+x', 'e_awn');
         const eastRoof = ramp(32, 38, -8, 4, 6.5, '+z', 'e_roof');
         mark('e_roof', 29, 6.5, 10, false);
         join(eastRoof, 'e_roof');
@@ -4414,15 +4418,15 @@
         const aptPod = ramp(-46, -40, -34, -28, 4, '+x', 'apt_pod');
         this._addWedgeRamp(-39, -30, -31, -25, 4, 10, '+x', concrete);
         mark('apt_podium', -36, 4, -30, false);
-        mark('apt_up_lo', -38.5, 4.15, -28, false);
-        mark('apt_up_hi', -30.2, 10, -28, false);
+        mark('apt_up_lo', -39.2, 4, -28, false);
+        mark('apt_up_hi', -30, 10, -28, false);
         mark('apt_roof', -24, 10, -27, false);
         join(aptPod, 'apt_podium');
         join('apt_podium', 'apt_up_lo');
         join('apt_up_lo', 'apt_up_hi', 'ramp');
         join('apt_up_hi', 'apt_roof');
-        Q(-26, 10.2, -30, 1.4, 0.9, 1.1, metal, 'ac', true);
-        Q(-22, 10, -24, 0.28, 2.2, 0.28, metal, 'tank', true);
+        Q(-26, 10, -30, 1.4, 0.9, 1.1, metal, 'ac', true);
+        Q(-22, 10, -24, 0.28, 2.05, 0.28, metal, 'tank', true);
         Q(-22, 12.05, -24, 1.5, 0.7, 1.5, metal, 'tank', true);
 
         // East offices: podium 4, roof 12.
@@ -4440,7 +4444,7 @@
         Q(39, 4, -22, 0.5, 3.65, 0.5, concrete, 'post');
         this._addWedgeRamp(30, 38, -24, -20, 8, 12, '-x', concrete);
         mark('off_podium', 34, 4, -32, false);
-        mark('off_a_lo', 35, 4.1, -33.6, false);
+        mark('off_a_lo', 35, 4, -34.2, false);
         mark('off_a_hi', 35, 8, -28, false);
         mark('off_mid', 39, 8, -22, false);
         mark('off_roof', 24, 12, -22, false);
@@ -4449,8 +4453,8 @@
         join('off_a_lo', 'off_a_hi', 'ramp');
         join('off_a_hi', 'off_mid');
         join('off_mid', 'off_roof', 'ramp');
-        Q(30, 12.15, -30, 1.6, 1.1, 1.2, metal, 'ac', true);
-        Q(22, 12, -22, 0.3, 2.4, 0.3, metal, 'tank', true);
+        Q(28.8, 12, -30, 1.6, 1.1, 1.2, metal, 'ac', true);
+        Q(22, 12, -22, 0.3, 2.2, 0.3, metal, 'tank', true);
         Q(22, 14.2, -22, 1.6, 0.75, 1.6, metal, 'tank', true);
 
         // Clock tower and its stair annex, summit at 16.
@@ -4459,8 +4463,8 @@
         windows(-5, -42, 5, -28, 'n');
         cornice(-5, -42, 5, -28, 16);
         Q(0, 12.2, -27.7, 3.2, 3.2, 0.12, glass, 'clock', true);
-        Q(0, 11.2, -27.55, 0.2, 1.6, 0.16, trim, 'hand', true);
-        Q(0, 12.2, -27.55, 1.5, 0.16, 0.16, trim, 'hand', true);
+        Q(0, 11.2, -27.60, 0.2, 1.6, 0.14, trim, 'hand', true);
+        Q(0, 12.2, -27.44, 1.5, 0.16, 0.14, trim, 'hand', true);
         this._gables.push({ mat: brick, x0: -4.2, x1: 4.2, z0: -30.6, z1: -28.05, y: 11.4, rise: 2.4 });
         // Switchback east of the door, so the entrance stays a clear walk.
         // Each landing shares the full high edge of the flight that meets it.
@@ -4479,7 +4483,7 @@
         this._addWedgeRamp(4.2, 14, -22.4, -18.8, 12, 16, '-x', concrete);
         Q(2.7, 16 - slab, -23.15, 3, slab, 9.7, concrete, 'land');
         Q(2.2, 8, -24.6, 0.5, 7.65, 0.5, concrete, 'post');
-        mark('tw_0_lo', 4.6, 0.15, -25.4, true);
+        mark('tw_0_lo', 4.2, 0, -25.4, true);
         mark('tw_0_hi', 15.6, 4, -25.4, false);
         mark('tw_1_lo', 15.6, 4, -20.6, false);
         mark('tw_1_hi', 2.6, 8, -20.6, false);
@@ -4498,33 +4502,33 @@
         join('tw_3_lo', 'tw_3_hi', 'ramp');
         join('tw_3_hi', 'tw_door');
         join('tw_door', 'summit');
-        Q(0, 16.05, -40.6, 8, 0.9, 0.4, trim, 'para', true);
-        Q(0, 16.05, -29.4, 8, 0.9, 0.4, trim, 'para', true);
+        Q(0, 16, -40.6, 8, 0.9, 0.4, trim, 'para', true);
+        Q(0, 16, -29.4, 8, 0.9, 0.4, trim, 'para', true);
 
-        // Elevated rail. Deck sits on columns. Ramps at both ends use two flights.
+        // Elevated rail. Deck sits on columns. Ramps at both ends clear the fire escape.
         Q(0, 6.05, -7.5, 80, 0.35, 5, concrete, 'rail');
         for (const x of [-28, -14, 0, 14, 28]) Q(x, 0, -7.5, 0.7, 6.05, 0.7, concrete, 'post');
-        Q(0, 6.45, -5.2, 80, 0.55, 0.22, metal, 'rail', true);
-        Q(0, 6.45, -9.8, 80, 0.55, 0.22, metal, 'rail', true);
+        Q(0, 6.4, -5.2, 80, 0.55, 0.22, metal, 'rail', true);
+        Q(0, 6.4, -9.8, 80, 0.55, 0.22, metal, 'rail', true);
         mark('rail_w', -28, 6.4, -7.5, false);
         mark('rail_c', 0, 6.4, -7.5, false);
         mark('rail_e', 28, 6.4, -7.5, false);
         join('rail_w', 'rail_c');
         join('rail_c', 'rail_e');
-        const railW = ramp(-40, -32, -18, -10, 6.4, '+z', 'rail_w_up');
+        const railW = ramp(-48, -40, -10, -5, 6.4, '+x', 'rail_w_up');
         const railE = ramp(32, 40, -18, -10, 6.4, '+z', 'rail_e_up');
         join(railW, 'rail_w');
         join(railE, 'rail_e');
-        // Plank from the west roof (5) up to the rail, and from the east roof.
+        // Plank from the west roof (5) up to the rail (6.4), and from the east roof (6.5).
         this._addWedgeRamp(-28, -22, -5, 4, 5, 6.4, '-z', metal);
-        mark('plank_w_lo', -25, 5.1, 3.6, false);
-        mark('plank_w_hi', -25, 6.4, -4.6, false);
+        mark('plank_w_lo', -25, 5, 4, false);
+        mark('plank_w_hi', -25, 6.4, -5.2, false);
         join('w_roof', 'plank_w_lo');
         join('plank_w_lo', 'plank_w_hi', 'ramp');
         join('plank_w_hi', 'rail_w');
         this._addWedgeRamp(22, 28, -5, 4, 6.4, 6.5, '+z', metal);
-        mark('plank_e_lo', 25, 6.45, 3.6, false);
-        mark('plank_e_hi', 25, 6.4, -4.6, false);
+        mark('plank_e_lo', 25, 6.5, 4, false);
+        mark('plank_e_hi', 25, 6.4, -5.2, false);
         join('e_roof', 'plank_e_lo');
         join('plank_e_lo', 'plank_e_hi', 'ramp');
         join('plank_e_hi', 'rail_e');
@@ -4532,48 +4536,48 @@
         // Parking garage, two decks, ramps on opposite sides, cars as cover.
         Q(3, 3.05, 37, 26, 0.35, 14, concrete, 'deck');
         Q(-13, 3.05, 42, 6, 0.35, 4, concrete, 'deck');
-        for (const [x, z] of [[0, 34], [8, 34], [0, 42], [8, 42]]) Q(x, 0, z, 0.55, 3.05, 0.55, concrete, 'post');
+        for (const [x, z] of [[-13, 42], [0, 34], [8, 34], [0, 42], [8, 42]]) Q(x, 0, z, 0.55, 3.05, 0.55, concrete, 'post');
         this._addWedgeRamp(-16, -10, 30, 40, 0, 3.4, '+z', concrete);
-        mark('g1_lo', -13, 0.15, 30.4, true);
+        mark('g1_lo', -13, 0, 30, true);
         mark('g1', 2, 3.4, 38, false);
         join('g1_lo', 'g1', 'ramp');
         Q(-3, 6.45, 37, 26, 0.35, 14, concrete, 'deck');
         Q(13, 6.45, 43, 6, 0.35, 2, concrete, 'deck');
-        for (const [x, z] of [[-8, 34], [0, 36], [-8, 42], [4, 40]]) Q(x, 3.4, z, 0.55, 3.05, 0.55, concrete, 'post');
+        for (const [x, z] of [[-8, 34], [0, 36], [-8, 42], [4, 40], [13, 43]]) Q(x, 3.4, z, 0.55, 3.05, 0.55, concrete, 'post');
         this._addWedgeRamp(10, 16, 32, 42, 3.4, 6.8, '+z', concrete);
-        mark('g2_lo', 13, 3.5, 34.4, false);
+        mark('g2_lo', 13, 3.4, 31.8, false);
         mark('g2', 0, 6.8, 36, false);
         join('g1', 'g2_lo');
         join('g2_lo', 'g2', 'ramp');
-        Q(-1, 6.9, 30.3, 20, 0.8, 0.35, metal, 'para', true);
+        Q(-1, 6.8, 30.3, 20, 0.8, 0.35, metal, 'para', true);
         const cars = [[-4, 34], [4, 34], [-4, 40], [6, 40], [-2, 33], [3, 39]];
         const car = this._cityMat('car');
         cars.forEach((c, i) => {
           const y = i < 4 ? 3.4 : 6.8;
-          Q(c[0], y + 0.04, c[1], 1.75, 0.62, 3.4, car, 'car');
-          Q(c[0], y + 0.66, c[1] - 0.2, 1.4, 0.36, 1.55, glass, 'cab');
+          Q(c[0], y, c[1], 1.75, 0.62, 3.4, car, 'car');
+          Q(c[0], y + 0.62, c[1] - 0.2, 1.4, 0.36, 1.55, glass, 'cab');
         });
         // Stair from the garage roof back to the street on the west, so the roof is not a dead end.
         const gDown = ramp(-30, -16, 38, 42, 6.8, '+x', 'g_down');
         join('g2', gDown);
 
-        // Raised plaza with an undercroft you can run through. Stairs up both ends.
+        // Raised plaza with an undercroft you can run through. Ramps flush with both ends (x = 25, 39).
         Q(32, 2.05, 23, 14, 0.35, 8, concrete, 'plaza');
         for (const [x, z] of [[26, 20], [38, 20], [26, 26], [38, 26]]) Q(x, 0, z, 0.45, 2.05, 0.45, concrete, 'post');
-        Q(28, 2.15, 21, 1.4, 0.55, 1.4, brick, 'planter', true);
-        Q(36, 2.15, 25, 1.4, 0.55, 1.4, brick, 'planter', true);
-        this._addWedgeRamp(22, 26, 21, 25, 0, 2.4, '+x', concrete);
-        this._addWedgeRamp(38, 44, 21, 25, 0, 2.4, '-x', concrete);
-        mark('plaza_w', 23, 0.15, 23, true);
+        Q(28, 2.4, 21, 1.4, 0.55, 1.4, brick, 'planter', true);
+        Q(36, 2.4, 25, 1.4, 0.55, 1.4, brick, 'planter', true);
+        this._addWedgeRamp(21, 25, 21, 25, 0, 2.4, '+x', concrete);
+        this._addWedgeRamp(39, 45, 21, 25, 0, 2.4, '-x', concrete);
+        mark('plaza_w', 21, 0, 23, true);
         mark('plaza', 32, 2.4, 23, false);
-        mark('plaza_e', 42, 0.15, 23, true);
+        mark('plaza_e', 45, 0, 23, true);
         join('plaza_w', 'plaza', 'ramp');
         join('plaza', 'plaza_e', 'ramp');
 
         // Alley clutter between the apartments and the west market. Leaves a running gap.
-        Q(-36, 0, -8, 1.5, 1.25, 2.4, metal, 'dump');
+        Q(-36, 0, -10.5, 1.5, 1.25, 2.4, metal, 'dump');
         Q(-30, 0, -12, 1.1, 1.1, 1.1, brick, 'crate');
-        Q(-28.2, 1.1, -12, 0.7, 0.7, 0.7, brick, 'crate');
+        Q(-30, 1.1, -12, 0.7, 0.7, 0.7, brick, 'crate');
         Q(-24, 0, -6, 1.2, 0.8, 1.2, concrete, 'crate');
         // Rubble mounds.
         this._addWedgeRamp(-12, -6, 22, 28, 0, 1.5, '+x', concrete);
@@ -4585,16 +4589,16 @@
 
         // Fire escape on the apartment's south wall: two metal flights and a landing
         // that meets the podium roof, so the alley is not a dead end.
-        this._addWedgeRamp(-36, -28, -16.2, -15.0, 0, 2, '+x', metal);
-        Q(-26.4, 2 - slab, -16.3, 3.2, slab, 2.8, metal, 'land');
-        Q(-26.6, 0, -16.3, 0.5, 1.65, 0.5, metal, 'post');
-        this._addWedgeRamp(-36, -28, -17.6, -16.2, 2, 4, '-x', metal);
+        this._addWedgeRamp(-36, -28, -16.2, -15.0, 0, 2.2, '+x', metal);
+        Q(-26.4, 2.2 - slab, -16.3, 3.2, slab, 2.8, metal, 'land');
+        Q(-25.1, 0, -16.3, 0.5, 2.2 - slab, 0.5, metal, 'post');
+        this._addWedgeRamp(-36, -28, -17.6, -16.2, 2.2, 4, '-x', metal);
         Q(-38, 4 - slab, -17.1, 4, slab, 1.8, metal, 'land');
         Q(-38.4, 0, -17.1, 0.5, 3.65, 0.5, metal, 'post');
         Q(-35.2, 2.15, -15.55, 7.2, 0.08, 0.08, metal, 'rail', true);
         Q(-32.4, 3.15, -17.15, 7.2, 0.08, 0.08, metal, 'rail', true);
-        mark('fire_lo', -35.4, 0.15, -15.6, true);
-        mark('fire_mid', -26.6, 2, -16.3, false);
+        mark('fire_lo', -36, 0, -15.6, true);
+        mark('fire_mid', -26.6, 2.2, -16.3, false);
         mark('fire_hi', -37.2, 4, -17.1, false);
         mark('fire_roof', -36, 4, -20, false);
         join('fire_lo', 'fire_mid', 'ramp');
