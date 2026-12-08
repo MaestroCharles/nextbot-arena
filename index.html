@@ -2864,6 +2864,7 @@
         this.baseScaleX = isPrimary ? 1.85 : 1.72;
         this.baseScaleY = this.baseHeight;
         this.customTexture = null;
+        this.animatedFace = null;
 
         this.material = new THREE.MeshBasicMaterial({
           map: initialTexture,
@@ -2894,7 +2895,22 @@
       }
 
       setCustomImageElement(img) {
-        const tex = new THREE.Texture(img);
+        // Animated faces (.gif) need a canvas texture redrawn from the image
+        // element as it plays — a plain THREE.Texture(img) uploads only the
+        // frame current at load time and never advances.
+        this.animatedFace = null;
+        let tex;
+        if (/\.gif($|\?)/i.test(img.src || '')) {
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, img.naturalWidth || img.width || 1);
+          canvas.height = Math.max(1, img.naturalHeight || img.height || 1);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          tex = new THREE.CanvasTexture(canvas);
+          this.animatedFace = { img, canvas, ctx, tex, lastDraw: 0 };
+        } else {
+          tex = new THREE.Texture(img);
+        }
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 4;
         tex.needsUpdate = true;
@@ -2917,6 +2933,7 @@
 
       // Revert to the procedural fallback portrait (library empty or image failed to load)
       resetToTexture(tex) {
+        this.animatedFace = null;
         if (this.customTexture) {
           this.customTexture.dispose();
           this.customTexture = null;
@@ -2929,6 +2946,7 @@
       }
 
       dispose() {
+        this.animatedFace = null;
         if (this.customTexture) {
           this.customTexture.dispose();
           this.customTexture = null;
@@ -2944,6 +2962,16 @@
       update(dt, { horizSpeed, vertSpeed, grounded, cameraPos }) {
         let footstepTriggered = false;
         this.elapsed += dt;
+
+        // Advance animated faces: redraw the playing image's current frame
+        if (this.animatedFace) {
+          const af = this.animatedFace;
+          if (this.elapsed - af.lastDraw > 0.05) {
+            af.lastDraw = this.elapsed;
+            af.ctx.drawImage(af.img, 0, 0);
+            af.tex.needsUpdate = true;
+          }
+        }
         this.landImpulse = THREE.MathUtils.lerp(this.landImpulse, 0, Math.min(1, dt * 10));
 
         // Always stare directly toward the player's camera horizontally (classic Nextbot billboard)
