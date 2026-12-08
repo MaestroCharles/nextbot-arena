@@ -1424,6 +1424,36 @@
       color: #f5e6e6;
     }
 
+    #mobile-dance-btn {
+      position: fixed;
+      right: max(24px, env(safe-area-inset-right));
+      bottom: calc(max(30px, env(safe-area-inset-bottom)) + 148px);
+      width: 74px;
+      height: 46px;
+      border-radius: 2px;
+      background: rgba(8, 8, 10, 0.68);
+      border: 1px solid rgba(168, 156, 138, 0.35);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+      color: var(--text-bone);
+      font-family: var(--font-body);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: auto;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      transition: transform 0.1s ease, border-color 0.14s ease, opacity 0.16s ease;
+    }
+
+    #mobile-dance-btn.pressed {
+      transform: scale(0.93);
+      border-color: #c93232;
+      background: rgba(110, 18, 20, 0.72);
+    }
+
     #mobile-dash-btn {
       position: fixed;
       right: max(24px, env(safe-area-inset-right));
@@ -2027,7 +2057,7 @@
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
   <div class="hud-bottom" id="hud-bottom">
-    WASD Move &bull; Shift Sprint &bull; Space Jump &bull; Q Evade Dash &bull; Click/Drag Look &bull; Scroll Zoom &bull; B Toggle Bot (solo) &bull; R Respawn Bot (solo) &bull; Space Next Spectate &bull; C Controls
+    WASD Move &bull; Shift Sprint &bull; Space Jump &bull; Q Evade Dash &bull; Hold E Dance &bull; Click/Drag Look &bull; Scroll Zoom &bull; B Toggle Bot (solo) &bull; R Respawn Bot (solo) &bull; Space Next Spectate &bull; C Controls
   </div>
 
   <!-- Non-Obtrusive Mobile Touch Controls (Visible only on phones/tablets) -->
@@ -2044,6 +2074,9 @@
         <polyline points="5 12 12 5 19 12"></polyline>
       </svg>
       <span>Jump</span>
+    </button>
+    <button id="mobile-dance-btn" type="button" aria-label="Dance (hold)">
+      <span>Dance</span>
     </button>
   </div>
 
@@ -2724,6 +2757,8 @@
 
         // Animation state
         this.gaitPhase = 0;
+        this.danceTime = 0;
+        this.danceBlend = 0;
         this.idleTime = 0;
         this.landImpulse = 0;
         this.bankAngle = 0;
@@ -2737,9 +2772,11 @@
         this.landImpulse = Math.min(1.0, Math.abs(impactSpeed) / 14.0);
       }
 
-      update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel }) {
+      update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel, dancing }) {
         let footstepTriggered = false;
         this.idleTime += dt;
+        if (dancing) this.danceTime += dt;
+        this.danceBlend = THREE.MathUtils.lerp(this.danceBlend, dancing ? 1 : 0, Math.min(1, dt * 9));
 
         this.airBlend = THREE.MathUtils.lerp(this.airBlend, grounded ? 0 : 1, Math.min(1, dt * 14));
         const speedNorm = Math.min(1, horizSpeed / Math.max(0.1, CONFIG.walkSpeed));
@@ -2845,6 +2882,41 @@
         this.rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(rShoulderX, airRShoulder, ab);
         this.leftArm.forearm.rotation.x = THREE.MathUtils.lerp(lElbowX, -0.75, ab);
         this.rightArm.forearm.rotation.x = THREE.MathUtils.lerp(rElbowX, -0.65, ab);
+
+        // Dance emote (hold E): blended over the locomotion pose, so it works
+        // standing still or mid-stride. Two moves crossfade on a ~4.8s cycle:
+        // arms-up wave, then alternating disco point. Pure brainrot.
+        if (this.danceBlend > 0.002) {
+          const db = this.danceBlend;
+          const p = this.danceTime * 8.8; // ~140 BPM groove
+          const mixB = 0.5 + 0.5 * Math.sin(this.danceTime * (Math.PI * 2 / 4.8) - Math.PI / 2);
+          this.pelvis.position.y += Math.abs(Math.sin(p)) * 0.085 * db;
+          this.pelvis.rotation.y = THREE.MathUtils.lerp(this.pelvis.rotation.y, Math.sin(p * 0.5) * 0.3, db);
+          this.pelvis.rotation.z = THREE.MathUtils.lerp(this.pelvis.rotation.z, Math.sin(p) * 0.07, db);
+          this.chest.rotation.y = THREE.MathUtils.lerp(this.chest.rotation.y, -Math.sin(p * 0.5) * 0.4, db);
+          this.head.rotation.z = THREE.MathUtils.lerp(this.head.rotation.z, Math.sin(p) * 0.16, db);
+          this.head.rotation.y = THREE.MathUtils.lerp(this.head.rotation.y, Math.sin(p * 0.5) * 0.3, db);
+          // Marching knees under the groove
+          this.leftLeg.hip.rotation.x = THREE.MathUtils.lerp(this.leftLeg.hip.rotation.x, this.leftLeg.hip.rotation.x + Math.sin(p) * 0.28, db);
+          this.rightLeg.hip.rotation.x = THREE.MathUtils.lerp(this.rightLeg.hip.rotation.x, this.rightLeg.hip.rotation.x - Math.sin(p) * 0.28, db);
+          this.leftLeg.shin.rotation.x = THREE.MathUtils.lerp(this.leftLeg.shin.rotation.x, this.leftLeg.shin.rotation.x + Math.max(0, -Math.sin(p)) * 0.4, db);
+          this.rightLeg.shin.rotation.x = THREE.MathUtils.lerp(this.rightLeg.shin.rotation.x, this.rightLeg.shin.rotation.x + Math.max(0, Math.sin(p)) * 0.4, db);
+          // Move A: both arms up, waving. Move B: alternating disco point.
+          const waveL = -(2.5 + Math.sin(p) * 0.35);
+          const waveR = 2.5 + Math.sin(p + Math.PI) * 0.35;
+          const pointL = -(2.0 + Math.sin(p) * 0.85);
+          const pointR = 2.0 + Math.sin(p) * 0.85;
+          this.leftArm.shoulder.rotation.z = THREE.MathUtils.lerp(this.leftArm.shoulder.rotation.z, THREE.MathUtils.lerp(waveL, pointL, mixB), db);
+          this.rightArm.shoulder.rotation.z = THREE.MathUtils.lerp(this.rightArm.shoulder.rotation.z, THREE.MathUtils.lerp(waveR, pointR, mixB), db);
+          this.leftArm.shoulder.rotation.x = THREE.MathUtils.lerp(this.leftArm.shoulder.rotation.x, Math.sin(p * 2) * 0.18, db);
+          this.rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(this.rightArm.shoulder.rotation.x, -Math.sin(p * 2) * 0.18, db);
+          this.leftArm.forearm.rotation.x = THREE.MathUtils.lerp(this.leftArm.forearm.rotation.x, -0.4 + Math.sin(p * 2) * 0.3, db);
+          this.rightArm.forearm.rotation.x = THREE.MathUtils.lerp(this.rightArm.forearm.rotation.x, -0.4 - Math.sin(p * 2) * 0.3, db);
+        } else if (this.head.rotation.z !== 0) {
+          // The normal pose never sets head roll — ease a leftover dance tilt home.
+          this.head.rotation.z = THREE.MathUtils.lerp(this.head.rotation.z, 0, Math.min(1, dt * 9));
+          if (Math.abs(this.head.rotation.z) < 0.002) this.head.rotation.z = 0;
+        }
 
         return footstepTriggered;
       }
@@ -5239,7 +5311,7 @@
         this.onDash = null;
 
         this.keys = {};
-        this.mobileInput = { x: 0, y: 0, active: false, sprinting: false };
+        this.mobileInput = { x: 0, y: 0, active: false, sprinting: false, dancing: false };
         this._camForward = new THREE.Vector3();
         this._camRight = new THREE.Vector3();
         this._wishDir = new THREE.Vector3();
@@ -5591,6 +5663,7 @@
           grounded: this.grounded,
           sprinting,
           angularVel,
+          dancing: Boolean(this.keys.KeyE) || Boolean(this.mobileInput.dancing),
         });
         if (footstep && horizSpeed > 3.2) {
           this.particles.spawn(
@@ -7641,9 +7714,11 @@
         this.knobEl = document.getElementById('mobile-joystick-knob');
         this.jumpBtnEl = document.getElementById('mobile-jump-btn');
         this.dashBtnEl = document.getElementById('mobile-dash-btn');
+        this.danceBtnEl = document.getElementById('mobile-dance-btn');
 
         this.joyTouchId = null;
         this.jumpTouchId = null;
+        this.danceTouchId = null;
         this.maxRadius = 38;
         this.deadzone = 0.12;
         this.sprintThreshold = 0.72;
@@ -7654,10 +7729,13 @@
       reset() {
         this.joyTouchId = null;
         this.jumpTouchId = null;
+        this.danceTouchId = null;
         this.controller.mobileInput.x = 0;
         this.controller.mobileInput.y = 0;
         this.controller.mobileInput.active = false;
         this.controller.mobileInput.sprinting = false;
+        this.controller.mobileInput.dancing = false;
+        if (this.danceBtnEl) this.danceBtnEl.classList.remove('pressed');
         this.knobEl.style.transform = 'translate3d(0, 0, 0)';
         this.joystickEl.classList.remove('sprinting');
         this.jumpBtnEl.classList.remove('pressed');
@@ -7785,6 +7863,34 @@
           };
           this.dashBtnEl.addEventListener('touchend', endDash, { passive: true });
           this.dashBtnEl.addEventListener('touchcancel', endDash, { passive: true });
+        }
+
+        // Dance button: hold-to-emote, mirrors holding E on a keyboard.
+        if (this.danceBtnEl) {
+          this.danceBtnEl.addEventListener('touchstart', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (gameOverEl && gameOverEl.classList.contains('visible')) return;
+            if (this.danceTouchId !== null) return;
+            const t = e.changedTouches[0];
+            if (!t) return;
+            this.danceTouchId = t.identifier;
+            this.danceBtnEl.classList.add('pressed');
+            this.controller.mobileInput.dancing = true;
+          }, { passive: false });
+          const endDance = (e) => {
+            e.stopPropagation();
+            for (const t of e.changedTouches) {
+              if (t.identifier === this.danceTouchId) {
+                this.danceTouchId = null;
+                this.danceBtnEl.classList.remove('pressed');
+                this.controller.mobileInput.dancing = false;
+                break;
+              }
+            }
+          };
+          this.danceBtnEl.addEventListener('touchend', endDance, { passive: true });
+          this.danceBtnEl.addEventListener('touchcancel', endDance, { passive: true });
         }
 
         window.addEventListener('blur', () => this.reset());
@@ -9786,6 +9892,7 @@
         this.targetYaw = 0;
         this.grounded = true;
         this.sprinting = false;
+        this.dancing = false;
         this.alive = true;
         this.hasState = false;
         this.sinceUpdate = 0;
@@ -9816,6 +9923,7 @@
         if (finite(s.yaw)) this.targetYaw = s.yaw;
         this.grounded = Boolean(s.g);
         this.sprinting = Boolean(s.sp);
+        this.dancing = Boolean(s.dn);
         this.sinceUpdate = 0;
         if (!this.hasState || this.pos.distanceToSquared(this.target) > 64) {
           this.pos.copy(this.target);
@@ -9854,6 +9962,7 @@
           grounded: this.grounded,
           sprinting: this.sprinting,
           angularVel: step / Math.max(dt, 0.001),
+          dancing: this.dancing,
         });
         this.sprite.position.set(this.pos.x, this.pos.y + 2.25, this.pos.z);
 
@@ -10284,6 +10393,7 @@
       vz: r2(controller.velocity.z),
       g: controller.grounded ? 1 : 0,
       sp: (controller.keys.ShiftLeft || controller.keys.ShiftRight || controller.mobileInput.sprinting) ? 1 : 0,
+      dn: (controller.keys.KeyE || controller.mobileInput.dancing) ? 1 : 0,
     });
 
     const botSnapshot = (bot) => [
