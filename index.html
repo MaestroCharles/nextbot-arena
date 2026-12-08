@@ -7888,11 +7888,27 @@
       return out;
     };
 
+    // Weighted shuffle of the full roster (Efraimidis-Spirakis): each bot draws a
+    // key rand^(1/w) with w = 1/(1 + timesSeen), so bots that have never appeared
+    // (w = 1) cluster toward the front of the order and repeat bots drift toward
+    // the back — still pseudo-random, never a fixed order. Front appears first.
+    const weightedBotOrder = (ids, seenCounts) => {
+      const keyed = ids.map((id) => {
+        const seen = seenCounts && seenCounts[id] ? seenCounts[id] : 0;
+        const w = 1 / (1 + seen);
+        return { id, key: Math.pow(Math.random(), 1 / w) };
+      });
+      keyed.sort((a, b) => b.key - a.key);
+      return keyed.map((k) => k.id);
+    };
+
     const MediaLibrary = {
       bots: [],
       audio: [],
       lastBot: null,
       lastAudio: null,
+      seenCounts: {},
+      queue: [],
       async load() {
         try {
           const res = await fetch('assets/manifest.json', { cache: 'no-cache' });
@@ -7905,6 +7921,13 @@
           this.bots = [];
           this.audio = [];
         }
+        // Appearance history persists across sessions, so rarely-seen bots keep
+        // surfacing first until the whole roster has had its turn in the arena.
+        try {
+          const saved = JSON.parse(NBA_STORAGE.get('bot-seen', '{}'));
+          this.seenCounts = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+        } catch (_) { this.seenCounts = {}; }
+        this.queue = [];
         this.audioByStem = new Map();
         for (const entry of this.audio) {
           const stem = libraryStem(entry.id);
@@ -7918,17 +7941,59 @@
         if (this.audioByStem && this.audioByStem.has(FALLBACK_CHASE_STEM)) return this.audioByStem.get(FALLBACK_CHASE_STEM);
         return null;
       },
-      // Uniform over every loaded entry except the one just used (no immediate repeat).
-      // Long-run each id is equally likely. A menu id, when it is still in the library, replaces the draw.
+      // Uniform draw, kept only as a fallback for when the round order cannot
+      // supply a bot (empty library). Normal picks go through the queue below.
       _pickFrom(list, last) {
         if (list.length === 0) return null;
         if (list.length === 1) return list[0].id;
         const pool = list.filter((e) => e.id !== last);
         return pool[Math.floor(Math.random() * pool.length)].id;
       },
+      // Record an appearance and persist the history across sessions.
+      noteSeen(id) {
+        if (!id || !this.bots.some((e) => e.id === id)) return;
+        this.seenCounts[id] = (this.seenCounts[id] || 0) + 1;
+        try { NBA_STORAGE.set('bot-seen', JSON.stringify(this.seenCounts)); } catch (_) {}
+      },
+      // Fresh appearance order for a new round: the whole roster, shuffled with
+      // unseen bots biased toward the front and repeat bots toward the back.
+      buildQueue() {
+        this.queue = weightedBotOrder(this.bots.map((e) => e.id), this.seenCounts);
+        // Never open a round with the bot that just headlined the previous one.
+        if (this.queue.length > 1 && this.queue[0] === this.lastBot) {
+          const tmp = this.queue[0];
+          this.queue[0] = this.queue[1];
+          this.queue[1] = tmp;
+        }
+        return this.queue;
+      },
+      // Next bot in the round's order, skipping any face in usedIds. When the
+      // roster is exhausted the order is re-rolled with updated appearance counts.
+      nextInQueue(usedIds) {
+        const used = usedIds || new Set();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (this.queue.length === 0) this.buildQueue();
+          const idx = this.queue.findIndex((id) => !used.has(id));
+          if (idx >= 0) return this.queue.splice(idx, 1)[0];
+          this.queue = [];
+        }
+        return this._pickFrom(this.bots, this.lastBot);
+      },
       pick(forcedBotId) {
         const forced = forcedBotId && this.bots.some((e) => e.id === forcedBotId) ? forcedBotId : null;
-        const bot = forced || this._pickFrom(this.bots, this.lastBot);
+        let bot;
+        if (forced) {
+          bot = forced;
+          // A hand-picked bot leaves the round order so it cannot also turn up
+          // as a secondary chaser later in the same round.
+          const qi = this.queue.indexOf(bot);
+          if (qi >= 0) this.queue.splice(qi, 1);
+        } else {
+          // New round: re-roll the entire roster order (unseen bots toward the
+          // front) and take the bot at the head of it.
+          this.buildQueue();
+          bot = this.nextInQueue(null);
+        }
         const audio = this.chaseTrackForFace(bot);
         this.lastBot = bot;
         this.lastAudio = audio;
@@ -8269,10 +8334,11 @@
       const used = new Set();
       if (chaser.faceId) used.add(chaser.faceId);
       for (const sec of secondaryChasers) if (sec.faceId) used.add(sec.faceId);
-      const open = MediaLibrary.bots.filter((e) => !used.has(e.id));
-      const pool = open.length ? open : MediaLibrary.bots;
-      const id = MediaLibrary._pickFrom(pool, open.length ? null : MediaLibrary.lastBot);
+      // Secondaries take the next faces in the round's appearance order, so a
+      // round works through the roster instead of re-rolling dice per spawn.
+      const id = MediaLibrary.nextInQueue(used);
       MediaLibrary.lastBot = id;
+      MediaLibrary.noteSeen(id);
       return id;
     };
 
@@ -8323,6 +8389,9 @@
       const token = ++mediaToken;
       mediaApplied = true;
       const botId = pick && typeof pick.bot === 'string' ? pick.bot : null;
+      // Count each round's headline bot once, on every machine (host, solo and
+      // guest alike), so the appearance history behind the round order is true.
+      if (botId && botId !== currentMedia.bot) MediaLibrary.noteSeen(botId);
       currentMedia = {
         bot: botId,
         audio: MediaLibrary.chaseTrackForFace(botId),
