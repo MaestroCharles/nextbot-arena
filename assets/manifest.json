@@ -266,6 +266,11 @@
       "file": "nextbot_shrek.webp"
     },
     {
+      "id": "nextbot_skeletor.webp",
+      "name": "Nextbot Skeletor",
+      "file": "nextbot_skeletor.webp"
+    },
+    {
       "id": "nextbot_social_credit_scream.webp",
       "name": "Nextbot Social Credit Scream",
       "file": "nextbot_social_credit_scream.webp"
@@ -611,6 +616,11 @@
       "id": "nextbot_shrek.mp3",
       "name": "Nextbot Shrek",
       "file": "nextbot_shrek.mp3"
+    },
+    {
+      "id": "nextbot_skeletor.mp3",
+      "name": "Nextbot Skeletor",
+      "file": "nextbot_skeletor.mp3"
     },
     {
       "id": "nextbot_social_credit_scream.mp3",
