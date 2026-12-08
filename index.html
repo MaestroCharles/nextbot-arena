@@ -7238,6 +7238,11 @@ _buildShatteredCathedral() {
         this.jumpCooldown = 0;
         this.activeJumpTarget = null;
         this.activeJump = null;
+        // Failed jump-up ledger: target bucket -> { count, t }. Two failures
+        // to the same spot blacklists it briefly so the bot routes around
+        // (ramps/stairs) instead of hopping against the same wall forever
+        // when local clutter (an overhang, a lip) clips every arc.
+        this._jumpFails = new Map();
 
         // Raycasters for shadow
         this._shadowRaycaster = new THREE.Raycaster();
@@ -7512,8 +7517,7 @@ _buildShatteredCathedral() {
           const topY = this.physics.getGroundHeightBelow(probeX, probeZ, this.position.y + 1.55, 0.26);
           const rise = topY - this.position.y;
           if (rise > 0.44 && rise <= 1.52 && this.physics.hasHeadroom(probeX, topY + 0.08, probeZ, 0.34, 1.7)) {
-            this._launchBallisticJump({ x: probeX + dirX * 0.45, y: topY, z: probeZ + dirZ * 0.45 });
-            return true;
+            return this._launchBallisticJump({ x: probeX + dirX * 0.45, y: topY, z: probeZ + dirZ * 0.45 });
           }
         }
         return false;
@@ -7596,7 +7600,13 @@ _buildShatteredCathedral() {
         return { vy, tFlight, reqSpeed, latOffset: 0, px, pz, fx, fz };
       }
 
+      _jumpKey(p) {
+        return Math.round(p.x / 2) + ',' + Math.round(p.y) + ',' + Math.round(p.z / 2);
+      }
+
       _launchBallisticJump(targetPos) {
+        const fail = this._jumpFails.get(this._jumpKey(targetPos));
+        if (fail && fail.count >= 2 && fail.t > 0) return false;
         const traj = this._solveJumpTrajectory(targetPos);
         const dx = targetPos.x - this.position.x;
         const dz = targetPos.z - this.position.z;
@@ -7631,6 +7641,7 @@ _buildShatteredCathedral() {
           pz: traj.pz,
         };
         this.particles.spawn(this.position, 5, 0.4, 0.85, 0xef4444);
+        return true;
       }
 
       // Edge-timed takeoff detector: wait until reaching the ledge or optimal jump-up standoff
@@ -7725,9 +7736,41 @@ _buildShatteredCathedral() {
           return;
         }
 
+        // Judge the jump that just ended before its record is cleared: a
+        // jump-UP that lands still below its target and short of it counts
+        // as a failure; two failures to the same spot tax the path edge and
+        // force a repath so the bot takes the long way around.
+        if (this.grounded && this.activeJump && this.activeJump.tElapsed > 0.05) {
+          const aj = this.activeJump;
+          if (aj.target.y > aj.start.y + 0.4) {
+            const hd = Math.hypot(this.position.x - aj.target.x, this.position.z - aj.target.z);
+            const madeIt = this.position.y >= aj.target.y - 0.45 || hd < 1.0;
+            const key = this._jumpKey(aj.target);
+            if (madeIt) {
+              this._jumpFails.delete(key);
+            } else {
+              const e = this._jumpFails.get(key) || { count: 0, t: 0 };
+              e.count++;
+              e.t = 25;
+              this._jumpFails.set(key, e);
+              if (e.count === 2 && this.pathIndex > 0 && this.pathIndex < this.path.length) {
+                this.navGraph.penalizeEdge(this.path[this.pathIndex - 1].node.id, this.path[this.pathIndex].node.id, 5.0);
+                this.path = [];
+                this.pathIndex = 0;
+                this.repathTimer = 0;
+              }
+            }
+          }
+        }
+
         if (this.grounded) {
           this.activeJumpTarget = null;
           this.activeJump = null;
+        }
+
+        for (const [k, e] of this._jumpFails) {
+          e.t -= dt;
+          if (e.t <= 0) this._jumpFails.delete(k);
         }
 
         this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
