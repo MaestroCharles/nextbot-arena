@@ -1038,6 +1038,41 @@
       display: none !important;
     }
 
+    /* Shotgun Held Indicator (sits above the Evade strip) */
+    #shotgun-hud {
+      position: fixed;
+      left: 18px;
+      bottom: 74px;
+      z-index: 26;
+      pointer-events: none;
+      min-width: 162px;
+      padding: 7px 12px 8px;
+      border-radius: 1px;
+      background: var(--bg-panel);
+      border: 1px solid #b45309;
+      border-left: 2px solid #f59e0b;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72);
+      font-family: var(--font-body);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #fde68a;
+      display: none;
+    }
+
+    #shotgun-hud.held {
+      display: block;
+    }
+
+    #shotgun-hud .dash-key {
+      color: #f59e0b;
+    }
+
+    body.is-mobile #shotgun-hud {
+      bottom: auto;
+      top: 64px;
+    }
+
     /* Bottom controls legend (hidden by default, toggled with C) */
     .hud-bottom {
       position: fixed;
@@ -1523,6 +1558,7 @@
     body.in-main-menu #start-overlay,
     body.in-main-menu #countdown-badge,
     body.in-main-menu #dash-hud,
+    body.in-main-menu #shotgun-hud,
     body.in-main-menu #hud-bottom,
     body.in-main-menu #mobile-controls {
       opacity: 0 !important;
@@ -2054,6 +2090,11 @@
       <span id="dash-hud-status">READY</span>
     </div>
     <div id="dash-hud-bar"></div>
+  </div>
+
+  <!-- Shotgun Held Indicator -->
+  <div id="shotgun-hud">
+    <span><span class="dash-key">[Q]</span> SHOTGUN &mdash; 1 SHELL</span>
   </div>
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
@@ -4279,7 +4320,6 @@
 _buildShatteredCathedral() {
   // Build every object as a real 3D Three.js mesh, matching Haunted Castle's exact framework:
   // _addBox (BoxGeometry), _addPedestal (BoxGeometry + gold trim), _addWedgeRamp, _addWallLantern.
-  // Never uses _queueBox/_pushBox/_flushQueued (whose custom face winding culls top/side faces).
   this._batchRamps = false;
   this.cityNodes = [];
   this.cityEdges = [];
@@ -4407,7 +4447,7 @@ _buildShatteredCathedral() {
   const mCopper = makeMat({ color: 0x4b7a70, roughness: 0.48, metalness: 0.42 });
   const mGold = this.mats.gold;
 
-  // Local Haunted-Castle-style 3D helpers (all real solid BoxGeometry / WedgeRamp meshes)
+  // Local Haunted-Castle-style 3D helpers
   const addBox = (cx, baseY, cz, w, h, d, mat, collide = true, castShadow = true) => {
     return this._addBox(cx, baseY, cz, w, h, d, mat, collide, castShadow);
   };
@@ -4423,6 +4463,13 @@ _buildShatteredCathedral() {
       collide,
       castShadow
     );
+  };
+  const addChapel = (x0, x1, topY, z0, z1, wallMat = mLimestone) => {
+    // Solid freestanding gothic chapel block with clean walkable slate roof & trim cornice
+    const capH = 0.35;
+    span(x0, x1, 0, topY - capH, z0, z1, wallMat, true, true);
+    span(x0, x1, topY - capH, topY, z0, z1, mSlate, true, true);
+    addBox((x0 + x1) * 0.5, topY - capH - 0.08, (z0 + z1) * 0.5, (x1 - x0) + 0.28, 0.14, (z1 - z0) + 0.28, mTrim, false, false);
   };
   const pedestal = (cx, topY, cz, w, d, h = 0.45) => {
     this._addPedestal(cx, topY, cz, w, d, h);
@@ -4480,62 +4527,30 @@ _buildShatteredCathedral() {
   }
 
   // =========================================================================
-  // 1. OPEN-AIR RUINED GRAND NAVE & TRIFORIUM (North-Center, x: -13..13, z: -18..4)
+  // 1. SIMPLIFIED CENTRAL CHAPEL CLUSTER (Open-Air, Bot-Friendly Rooftop Jumps)
   // =========================================================================
-  span(-13.0, -10.2, 0, 10.4, -18.0, -15.2, mLimestone);
-  span(10.2, 13.0, 0, 10.4, -18.0, -15.2, mLimestone);
-  span(-13.0, -10.2, 0, 10.4, 1.2, 4.0, mLimestone);
-  span(10.2, 13.0, 0, 10.4, 1.2, 4.0, mLimestone);
-  span(-13.0, -10.6, 0, 10.4, -8.0, -6.0, mLimestone);
-  span(10.6, 13.0, 0, 10.4, -8.0, -6.0, mLimestone);
-  span(-6.0, -4.0, 0, 10.4, 2.0, 4.0, mLimestone);
-  span(4.0, 6.0, 0, 10.4, 2.0, 4.0, mLimestone);
-  span(-6.0, -4.0, 0, 10.4, -18.0, -16.0, mLimestone);
-  span(4.0, 6.0, 0, 10.4, -18.0, -16.0, mLimestone);
+  addChapel(-4.5, 4.5, 3.6, -3.5, 2.5, mLimestone); // Entry Narthex Chapel (3.6m)
+  ramp(-12.5, -4.5, -2.1, 1.1, 0, 3.6, '+x', mWood);
+  ramp(4.5, 12.5, -2.1, 1.1, 0, 3.6, '-x', mWood);
 
-  opening(-4.0, 4.0, 2.0, 4.0);
-  opening(-4.0, 4.0, -18.0, -16.0);
-  opening(-13.0, -10.6, -15.2, -8.0);
-  opening(10.6, 13.0, -6.0, 1.2);
+  // Four freestanding surrounding chapels of varying heights (wide open alleys, zero stacked ramps)
+  addChapel(-10.2, -4.6, 4.4, -11.6, -6.0, mLimestone); // Chapel 1: SW Vestry (4.4m)
+  addChapel(4.6, 10.2, 4.8, -11.6, -6.0, mLimestone);   // Chapel 2: SE Baptistery (4.8m)
+  addChapel(-10.2, -4.6, 5.4, -20.2, -14.6, mLimestone);// Chapel 3: NW Chancel (5.4m)
+  addChapel(4.6, 10.2, 6.0, -20.2, -14.6, mLimestone);  // Chapel 4: NE High Apse (6.0m)
 
-  // Open-air stone archway lintels & 4 copper corner spire finials
-  span(-13.0, 13.0, 10.4, 11.2, -18.0, -15.2, mTrim);
-  span(-13.0, 13.0, 10.4, 11.2, 1.2, 4.0, mTrim);
-  span(-13.0, -10.2, 10.4, 11.2, -15.2, 1.2, mTrim);
-  span(10.2, 13.0, 10.4, 11.2, -15.2, 1.2, mTrim);
-  for (const [sx, sz] of [[-11.6, -16.6], [11.6, -16.6], [-11.6, 2.6], [11.6, 2.6]]) {
-    addSpire(sx, 11.2, sz, 1.05, 3.2, mCopper);
-  }
+  // Central Altar Plinth (4.2m) + 3 floating gold-trimmed pedestals north to Viaduct (7.4m)
+  addChapel(-2.0, 2.0, 4.2, -10.8, -6.2, mTrim);
+  pedestal(0, 5.6, -17.4, 3.2, 3.2, 0.45);
+  pedestal(0, 6.3, -23.2, 3.0, 3.0, 0.45);
+  pedestal(0, 6.9, -29.2, 3.0, 3.0, 0.45);
 
-  // Interior Triforium Galleries & South Choir Loft (top y = 4.2m, slab 3.7..4.2m)
-  span(-10.2, -7.2, 3.7, 4.2, -15.2, 1.2, mSlate);
-  span(7.2, 10.2, 3.7, 4.2, -15.2, 1.2, mSlate);
-  span(-7.2, 7.2, 3.7, 4.2, -1.8, 1.2, mWood);
-  for (const [cx, cz] of [
-    [-8.7, -14.2], [-8.7, -9.0], [-8.7, -4.5], [-8.7, 0.2],
-    [8.7, -14.2], [8.7, -9.0], [8.7, -4.5], [8.7, 0.2],
-    [-4.8, -0.3], [4.8, -0.3],
-  ]) {
-    addBox(cx, 0, cz, 0.8, 3.7, 0.8, mLimestone);
-  }
+  addSpire(-9.6, 5.4, -19.6, 0.55, 2.2, mCopper);
+  addSpire(9.6, 6.0, -19.6, 0.55, 2.4, mCopper);
 
-  // Exterior Timber Ramps up to Triforium Galleries (0 -> 4.2m)
-  ramp(-19.2, -10.2, -5.0, -1.8, 0, 4.2, '+x', mWood);
-  ramp(10.2, 19.2, -13.2, -10.0, 0, 4.2, '-x', mWood);
-
-  // High Rood Bridge spanning across the Nave (top y = 7.4m, slab 6.9..7.4m)
-  span(-10.2, 10.2, 6.9, 7.4, -10.0, -7.0, mSlate);
-  addBox(-8.7, 4.2, -8.5, 0.8, 2.7, 0.8, mLimestone);
-  addBox(8.7, 4.2, -8.5, 0.8, 2.7, 0.8, mLimestone);
-  ramp(-10.0, -7.4, -15.0, -10.0, 4.2, 7.4, '+z', mWood);
-  ramp(7.4, 10.0, -7.0, -2.0, 4.2, 7.4, '-z', mWood);
-
-  // North Apse Skybridge connecting Rood Bridge (z=-10) -> North Ossuary Viaduct (z=-34)
-  span(-1.8, 1.8, 6.9, 7.4, -34.0, -10.0, mSlate);
-  addBox(0, 0, -22.0, 1.2, 6.9, 1.2, mLimestone);
-
-  this._addWallLantern(-10.2, 3.2, -15.2, 1, 0);
-  this._addWallLantern(10.2, 3.2, 1.2, -1, 0);
+  this._addWallLantern(0, 2.6, 2.5, 0, 1);
+  this._addWallLantern(-10.2, 3.2, -8.8, -1, 0);
+  this._addWallLantern(10.2, 3.2, -8.8, 1, 0);
 
   // =========================================================================
   // 2. THE COLLAPSING BELFRY TOWER (NE Landmark, center 33.0, -24.0, Summit 11.2m)
@@ -4548,7 +4563,6 @@ _buildShatteredCathedral() {
   span(30.4, 35.6, 14.6, 15.2, -26.6, -21.4, mSlate);
   addSpire(33.0, 15.2, -24.0, 2.6, 3.0, mCopper);
 
-  // Suspended 3D golden cathedral bell inside the open belfry
   const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.85, 1.15, 12), mGold);
   bell.position.set(33.0, 13.7, -24.0);
   bell.castShadow = true;
@@ -4556,7 +4570,6 @@ _buildShatteredCathedral() {
   this._spawned.push(bell);
   this._dynGeos.push(bell.geometry);
 
-  // Wrap-around gold-trimmed spiral pedestals (4.6m -> 10.2m -> 11.2m Summit)
   pedestal(32.5, 4.6, -19.2, 2.8, 2.8, 0.45);
   pedestal(29.2, 5.6, -21.2, 2.6, 2.6, 0.45);
   pedestal(28.6, 6.8, -24.4, 2.6, 2.6, 0.45);
@@ -4564,7 +4577,6 @@ _buildShatteredCathedral() {
   pedestal(34.6, 9.1, -28.2, 2.6, 2.6, 0.45);
   pedestal(37.4, 10.2, -25.0, 2.6, 2.6, 0.45);
 
-  // High-altitude sky pedestals: Belfry Summit (11.2m) -> North Viaduct (7.4m)
   pedestal(27.6, 9.8, -27.2, 2.8, 2.8, 0.45);
   pedestal(22.6, 8.8, -30.6, 2.8, 2.8, 0.45);
   pedestal(17.6, 8.0, -34.0, 2.8, 2.8, 0.45);
@@ -4610,7 +4622,6 @@ _buildShatteredCathedral() {
   }
   ramp(-22.0, -15.5, 1.5, 4.5, 0, 2.8, '-x', mWood);
 
-  // Tier 2 Ruined Scriptorium Roof (x: -29..-22, z: -22..-12, top y = 5.4m)
   span(-29.0, -27.4, 0, 5.0, -22.0, -20.4, mLimestone);
   span(-23.6, -22.0, 0, 5.0, -22.0, -20.4, mLimestone);
   span(-29.0, -27.4, 0, 5.0, -13.6, -12.0, mLimestone);
@@ -4623,7 +4634,6 @@ _buildShatteredCathedral() {
   pedestal(-25.5, 5.0, -26.2, 2.8, 2.8, 0.45);
   pedestal(-25.5, 4.8, -30.4, 2.8, 2.8, 0.45);
 
-  // Outer West Abbey Rampart (x: -43..-36, z: -8..14, top y = 5.4m)
   span(-43.0, -36.0, 0, 5.4, -8.0, 14.0, mLimestone);
   span(-43.0, -42.4, 5.4, 6.2, -8.0, 14.0, mTrim);
   ramp(-41.5, -37.5, 14.0, 26.0, 0, 5.4, '-z', mWood);
@@ -4631,7 +4641,6 @@ _buildShatteredCathedral() {
   pedestal(-31.5, 3.8, 1.0, 2.6, 2.6, 0.45);
   pedestal(-34.2, 4.7, 1.0, 2.6, 2.6, 0.45);
 
-  // SW Timber Balance Beam & Chapter Pillar (top y = 2.8m)
   span(-25.6, -24.4, 2.5, 2.8, 6.0, 12.0, mWood);
   addBox(-25.0, 0, 9.0, 0.8, 2.5, 0.8, mLimestone);
   span(-26.8, -23.2, 0, 2.8, 12.0, 15.6, mLimestone);
@@ -4648,7 +4657,6 @@ _buildShatteredCathedral() {
   addBox(32.0, 0, 14.0, 3.0, 3.2, 2.8, mSlate);
   addBox(33.4, 0, 9.6, 3.0, 3.8, 2.8, mLimestone);
 
-  // East Transept Overlook (x: 28..35, z: -2..6, top y = 4.2m) + 12-Step Grand Staircase
   span(28.0, 35.0, 0, 4.2, -2.0, 6.0, mSlate);
   const stairSteps = 12;
   const stepW = 8.4 / stairSteps;
@@ -4659,13 +4667,11 @@ _buildShatteredCathedral() {
   }
   ramp(35.0, 41.0, 0.5, 3.7, 4.2, 6.0, '+x', mWood);
 
-  // Outer East Cloister Wall Walk (x: 41..46, z: -14..12, top y = 6.0m)
   span(41.0, 46.0, 0, 6.0, -14.0, 12.0, mLimestone);
   span(45.4, 46.0, 6.0, 6.8, -14.0, 12.0, mTrim);
   ramp(41.8, 45.2, 12.0, 25.0, 0, 6.0, '-z', mWood);
   ramp(41.8, 45.2, -25.0, -14.0, 0, 6.0, '+z', mWood);
 
-  // NE Cloister Deck (x: 28..37, z: -17..-9, top y = 4.2m) + High Timber Balance Beam
   span(28.0, 37.0, 0, 4.2, -17.0, -9.0, mSlate);
   ramp(20.0, 28.0, -14.5, -11.5, 0, 4.2, '+x', mWood);
   span(31.4, 32.6, 3.9, 4.2, -9.0, -2.0, mWood);
@@ -4703,40 +4709,57 @@ _buildShatteredCathedral() {
   pedestal(21.6, 3.2, 34.0, 2.8, 2.8, 0.45);
 
   // =========================================================================
-  // 7. 3D PARKOUR NAVIGATION GRAPH (100% Connected to Ground NavGrid)
+  // 7. 3D PARKOUR NAVIGATION GRAPH (Clean Center + Unchanged Outskirts)
   // =========================================================================
   node('g_spawn', 0, 0, 10, true);
-  node('g_nave_s', 0, 0, 3, true);
-  node('g_nave_c', 0, 0, -7, true);
-  node('g_nave_n', 0, 0, -17, true);
-  node('g_nyard_c', 0, 0, -27, true);
-  node('g_under_c', 0, 0, -36, true);
-  node('g_gate_in', 0, 0, 34, true);
+  node('g_center_n', 0, 0, -14.0, true);
+  node('g_nyard_c', 0, 0, -27.0, true);
+  node('g_under_c', 0, 0, -36.0, true);
+  node('g_gate_in', 0, 0, 34.0, true);
 
-  // Zone 1: Grand Nave Triforium (4.2m) & High Rood Bridge (7.4m)
-  node('n_rw_bot', -20.0, 0, -3.4, true);
-  node('n_trif_w', -8.7, 4.2, -3.4);
-  node('n_trif_wn', -8.7, 4.2, -14.6);
-  node('n_trif_s', 0, 4.2, -0.3);
-  node('n_trif_es', 8.7, 4.2, -1.5);
-  node('n_trif_e', 8.7, 4.2, -11.6);
-  node('n_re_bot', 20.0, 0, -11.6, true);
-  node('n_rood_w', -8.7, 7.4, -8.5);
-  node('n_rood_c', 0, 7.4, -8.5);
-  node('n_rood_e', 8.7, 7.4, -8.5);
+  // Zone 1: Central Entry Chapel (3.6m) -> 4 Chapels (4.4m, 4.8m, 5.4m, 6.0m) -> Viaduct
+  node('c_rw_bot', -13.2, 0, -0.5, true);
+  node('c_re_bot', 13.2, 0, -0.5, true);
+  node('c_ent_w', -3.5, 3.6, -2.6);
+  node('c_ent_c', 0, 3.6, -2.6);
+  node('c_ent_e', 3.5, 3.6, -2.6);
+  node('c_altar', 0, 4.2, -8.5);
+  node('c_sw_s', -5.6, 4.4, -7.0);
+  node('c_sw_c', -5.6, 4.4, -8.8);
+  node('c_sw_n', -7.4, 4.4, -10.8);
+  node('c_se_s', 5.6, 4.8, -7.0);
+  node('c_se_c', 5.6, 4.8, -8.8);
+  node('c_se_n', 7.4, 4.8, -10.8);
+  node('c_nw_s', -7.4, 5.4, -15.4);
+  node('c_nw_e', -5.4, 5.4, -17.4);
+  node('c_ne_s', 7.4, 6.0, -15.4);
+  node('c_ne_w', 5.4, 6.0, -17.4);
+  node('c_p1', 0, 5.6, -17.4);
+  node('c_p2', 0, 6.3, -23.2);
+  node('c_p3', 0, 6.9, -29.2);
 
-  edge('n_rw_bot', 'n_trif_w', 'ramp');
-  edge('n_trif_w', 'n_trif_wn', 'walk');
-  edge('n_trif_w', 'n_trif_s', 'walk');
-  edge('n_trif_s', 'n_trif_es', 'walk');
-  edge('n_trif_es', 'n_trif_e', 'walk');
-  edge('n_trif_e', 'n_re_bot', 'ramp');
-  edge('n_trif_wn', 'n_rood_w', 'ramp');
-  edge('n_trif_es', 'n_rood_e', 'ramp');
-  edge('n_rood_w', 'n_rood_c', 'walk');
-  edge('n_rood_c', 'n_rood_e', 'walk');
-  edge('n_trif_s', 'g_nave_s', 'drop');
-  edge('n_rood_c', 'g_nave_c', 'drop');
+  edge('c_rw_bot', 'c_ent_w', 'ramp');
+  edge('c_re_bot', 'c_ent_e', 'ramp');
+  edge('c_ent_w', 'c_ent_c', 'walk');
+  edge('c_ent_c', 'c_ent_e', 'walk');
+  edge('c_ent_w', 'c_sw_s', 'jump');
+  edge('c_ent_e', 'c_se_s', 'jump');
+  edge('c_ent_c', 'c_altar', 'jump');
+  edge('c_altar', 'c_sw_c', 'jump');
+  edge('c_altar', 'c_se_c', 'jump');
+  edge('c_sw_s', 'c_sw_c', 'walk');
+  edge('c_sw_c', 'c_sw_n', 'walk');
+  edge('c_sw_n', 'c_nw_s', 'jump');
+  edge('c_se_s', 'c_se_c', 'walk');
+  edge('c_se_c', 'c_se_n', 'walk');
+  edge('c_se_n', 'c_ne_s', 'jump');
+  edge('c_nw_s', 'c_nw_e', 'walk');
+  edge('c_ne_s', 'c_ne_w', 'walk');
+  edge('c_nw_e', 'c_p1', 'jump');
+  edge('c_ne_w', 'c_p1', 'jump');
+  edge('c_p1', 'c_p2', 'jump');
+  edge('c_p2', 'c_p3', 'jump');
+  edge('c_altar', 'g_center_n', 'drop');
 
   // Zone 3: North Ossuary Viaduct (4.6m wings, 7.4m high center)
   node('via_rw_bot', -43.8, 0, -36.0, true);
@@ -4744,12 +4767,15 @@ _buildShatteredCathedral() {
   node('via_w_mid', -25.5, 4.6, -35.2);
   node('via_wm', -22.0, 4.6, -36.0);
   node('via_cw', -13.0, 7.4, -36.0);
+  node('via_c_s', 0, 7.4, -34.8);
   node('via_c', 0, 7.4, -36.0);
   node('via_ce', 13.0, 7.4, -36.0);
   node('via_em', 22.0, 4.6, -36.0);
   node('via_e', 32.0, 4.6, -36.0);
   node('via_re_bot', 43.8, 0, -36.0, true);
 
+  edge('c_p3', 'via_c_s', 'jump');
+  edge('via_c_s', 'via_c', 'walk');
   edge('via_rw_bot', 'via_w', 'ramp');
   edge('via_w', 'via_w_mid', 'walk');
   edge('via_w_mid', 'via_wm', 'walk');
@@ -4759,7 +4785,6 @@ _buildShatteredCathedral() {
   edge('via_ce', 'via_em', 'ramp');
   edge('via_em', 'via_e', 'walk');
   edge('via_e', 'via_re_bot', 'ramp');
-  edge('n_rood_c', 'via_c', 'walk');
   edge('via_c', 'g_nyard_c', 'drop');
 
   // Zone 2: Belfry Tower Spiral (4.6m -> 11.2m Summit) & Sky Pedestals
@@ -4900,11 +4925,12 @@ _buildShatteredCathedral() {
   // =========================================================================
   // 8. POWER-UP SPAWNS (22 balanced ground & elevated parkour spots)
   // =========================================================================
-  powerup(0, 0, -7.0);         // Grand Nave central aisle
-  powerup(-8.7, 4.2, -5.0);    // West Triforium Gallery
-  powerup(8.7, 4.2, -12.0);    // East Triforium Gallery
-  powerup(0, 4.2, -0.3);       // South Narthex Choir Loft
-  powerup(0, 7.4, -8.5);       // High Rood Bridge center
+  powerup(0, 3.6, -0.5);       // Central Entry Chapel Roof
+  powerup(0, 4.2, -8.5);       // Central Altar Plinth
+  powerup(-7.4, 4.4, -8.8);    // SW Vestry Chapel Roof
+  powerup(7.4, 4.8, -8.8);     // SE Baptistery Chapel Roof
+  powerup(-7.4, 5.4, -17.4);   // NW Chancel Chapel Roof
+  powerup(7.4, 6.0, -17.4);    // NE High Apse Chapel Roof
   powerup(0, 7.4, -36.0);      // North Ossuary Viaduct center
   powerup(-28.0, 4.6, -36.0);  // North Viaduct West Wing
   powerup(28.0, 4.6, -36.0);   // North Viaduct East Wing
@@ -4920,7 +4946,6 @@ _buildShatteredCathedral() {
   powerup(-30.5, 2.8, 35.0);   // SW Crypt Terrace
   powerup(30.5, 2.8, 35.0);    // SE Crypt Terrace
   powerup(-14.0, 0, 16.0);     // SW Forecourt Ground
-  powerup(14.0, 0, 14.0);      // SE Forecourt Ground
   powerup(0, 0, 24.0);         // South Plaza Ground
 }
 
@@ -5959,6 +5984,302 @@ _buildHollowLane() {
       }
     }
 
+    // =========================================================================
+    // 6C. ACTIVE BUFF VISUALS (blue flame trail for SPEED, green halo for JUMP)
+    // Bound strictly to the local player's PowerUpManager buff timers.
+    // =========================================================================
+    class BuffEffects {
+      constructor(scene) {
+        this.scene = scene;
+        const flameTex = ProceduralTextures.createSoftRadial('rgba(224,242,254,1)', 'rgba(37,99,235,0)', 64);
+        this.pool = [];
+        for (let i = 0; i < 30; i++) {
+          const mat = new THREE.SpriteMaterial({
+            map: flameTex,
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          const sprite = new THREE.Sprite(mat);
+          sprite.visible = false;
+          scene.add(sprite);
+          this.pool.push({ sprite, active: false, vel: new THREE.Vector3(), life: 0, maxLife: 0.34 });
+        }
+        this._spawnAcc = 0;
+        this._flameColors = [0x7dd3fc, 0x38bdf8, 0x2563eb, 0x93c5fd];
+
+        // Green halo that hovers & spins above the player while High Leap lasts
+        this.halo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.46, 0.05, 10, 36),
+          new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.95 })
+        );
+        this.halo.rotation.x = Math.PI / 2;
+        this.halo.visible = false;
+        scene.add(this.halo);
+      }
+
+      _spawnFlame(pos, playerVel) {
+        for (const p of this.pool) {
+          if (p.active) continue;
+          p.active = true;
+          p.life = 0;
+          p.maxLife = 0.26 + Math.random() * 0.14;
+          p.sprite.material.color.setHex(this._flameColors[(Math.random() * this._flameColors.length) | 0]);
+          p.sprite.position.set(
+            pos.x + (Math.random() - 0.5) * 0.42,
+            pos.y + 0.1 + Math.random() * 0.08,
+            pos.z + (Math.random() - 0.5) * 0.42
+          );
+          p.sprite.scale.setScalar(0.3 + Math.random() * 0.16);
+          p.sprite.visible = true;
+          p.vel.set(
+            -playerVel.x * 0.22 + (Math.random() - 0.5) * 0.5,
+            1.5 + Math.random() * 0.9,
+            -playerVel.z * 0.22 + (Math.random() - 0.5) * 0.5
+          );
+          return;
+        }
+      }
+
+      update(dt, elapsed, playerPos, playerVel, horizSpeed, speedActive, jumpActive, showPlayer) {
+        // Green halo: strictly the High Leap timer
+        const haloOn = Boolean(jumpActive && showPlayer && playerPos);
+        this.halo.visible = haloOn;
+        if (haloOn) {
+          this.halo.position.set(playerPos.x, playerPos.y + 2.14 + Math.sin(elapsed * 2.4) * 0.05, playerPos.z);
+          this.halo.rotation.z = elapsed * 1.3;
+        }
+
+        // Blue flame trail: strictly the Speed Surge timer, only while moving
+        if (speedActive && showPlayer && playerPos && horizSpeed > 1.2) {
+          this._spawnAcc += dt;
+          while (this._spawnAcc >= 0.03) {
+            this._spawnAcc -= 0.03;
+            this._spawnFlame(playerPos, playerVel);
+          }
+        } else {
+          this._spawnAcc = 0;
+        }
+
+        for (const p of this.pool) {
+          if (!p.active) continue;
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            p.active = false;
+            p.sprite.visible = false;
+            continue;
+          }
+          const t = p.life / p.maxLife;
+          p.sprite.position.addScaledVector(p.vel, dt);
+          p.sprite.scale.setScalar(Math.max(0.04, (0.3 + 0.16 * (1 - t)) * (1 - t * 0.75)));
+          p.sprite.material.opacity = 0.85 * (1 - t);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 6D. SHOTGUN PICKUP (rare spawn, one shell, Q fires instead of Evade)
+    // Mirrors the PowerUpManager net pattern: solo/host authoritative spawns
+    // & claims, guests mirror spawns via sg_sync and are granted via sg_claim.
+    // =========================================================================
+    class ShotgunSystem {
+      constructor(scene, physics, audio, spawnPoints, camera) {
+        this.scene = scene;
+        this.physics = physics;
+        this.audio = audio;
+        this.spawnPoints = spawnPoints;
+        this.camera = camera;
+        this.items = [];
+        this.held = false;          // local player holds the shotgun
+        this.heldBy = new Set();    // host-side bookkeeping of every holder's id
+        this.dirty = false;
+        this.spawnTimer = 22;       // first spawn roll ~22s into a round
+
+        this.metalMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, metalness: 0.85, roughness: 0.35 });
+        this.woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, metalness: 0.05, roughness: 0.8 });
+        this.beamMat = new THREE.MeshBasicMaterial({
+          color: 0xf59e0b, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false,
+        });
+        this.beamGeo = new THREE.CylinderGeometry(0.16, 0.4, 7.5, 12, 1, true);
+
+        // Muzzle flash: additive sprite + point light, lit for ~70ms per shot
+        const flashTex = ProceduralTextures.createSoftRadial('rgba(255,236,190,1)', 'rgba(249,115,22,0)', 64);
+        this.flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: flashTex, color: 0xffc266, transparent: true, opacity: 0,
+          depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        this.flashSprite.visible = false;
+        this.flashSprite.scale.setScalar(1.15);
+        scene.add(this.flashSprite);
+        this.flashLight = new THREE.PointLight(0xffa040, 0, 11, 1.6);
+        scene.add(this.flashLight);
+        this.flashT = 0;
+
+        this.reset();
+      }
+
+      _buildModel() {
+        const g = new THREE.Group();
+        const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.46), this.metalMat);
+        g.add(receiver);
+        const barrelGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.62, 10);
+        barrelGeo.rotateX(Math.PI / 2);
+        const barrelTop = new THREE.Mesh(barrelGeo, this.metalMat);
+        barrelTop.position.set(0, 0.055, 0.44);
+        g.add(barrelTop);
+        const barrelBot = new THREE.Mesh(barrelGeo, this.metalMat);
+        barrelBot.position.set(0, -0.035, 0.44);
+        g.add(barrelBot);
+        const pump = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.1, 0.2), this.woodMat);
+        pump.position.set(0, -0.06, 0.3);
+        g.add(pump);
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.17, 0.32), this.woodMat);
+        stock.position.set(0, -0.04, -0.36);
+        stock.rotation.x = 0.16;
+        g.add(stock);
+        const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
+        beam.position.y = 3.1;
+        g.add(beam);
+        return g;
+      }
+
+      _spawnAt(idx) {
+        const pos = this.spawnPoints[idx];
+        if (!pos) return;
+        const group = this._buildModel();
+        group.position.set(pos.x, pos.y + 0.55, pos.z);
+        this.scene.add(group);
+        this.items.push({ spawnIdx: idx, basePos: pos.clone(), group, phase: Math.random() * Math.PI * 2 });
+        this.dirty = true;
+      }
+
+      _removeItemAt(i) {
+        const it = this.items[i];
+        if (!it) return;
+        this.scene.remove(it.group);
+        it.group.traverse((child) => {
+          if (child.geometry && child.geometry !== this.beamGeo) child.geometry.dispose();
+        });
+        this.items.splice(i, 1);
+        this.dirty = true;
+      }
+
+      removeAt(spawnIdx) {
+        for (let i = this.items.length - 1; i >= 0; i--) {
+          if (this.items[i].spawnIdx === spawnIdx) this._removeItemAt(i);
+        }
+      }
+
+      serialize() {
+        return this.items.map((it) => it.spawnIdx);
+      }
+
+      applySync(list) {
+        if (!Array.isArray(list)) return;
+        const want = new Set(list.filter((n) => Number.isFinite(n) && n >= 0 && n < this.spawnPoints.length));
+        for (let i = this.items.length - 1; i >= 0; i--) {
+          if (want.has(this.items[i].spawnIdx)) want.delete(this.items[i].spawnIdx);
+          else this._removeItemAt(i);
+        }
+        for (const idx of want) this._spawnAt(idx);
+        this.dirty = false;
+      }
+
+      setHeld(v) {
+        this.held = Boolean(v);
+      }
+
+      reset() {
+        for (let i = this.items.length - 1; i >= 0; i--) this._removeItemAt(i);
+        this.items = [];
+        this.held = false;
+        this.heldBy.clear();
+        this.spawnTimer = 22;
+        this.flashT = 0;
+        this.flashSprite.visible = false;
+        this.flashLight.intensity = 0;
+        this.dirty = true;
+      }
+
+      flash(camera) {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        this.flashSprite.position.copy(camera.position).addScaledVector(dir, 1.05);
+        this.flashSprite.position.y -= 0.08;
+        this.flashLight.position.copy(this.flashSprite.position);
+        this.flashT = 0.07;
+        this.flashSprite.visible = true;
+      }
+
+      // net === null -> solo. net.role 'host' -> claims for net.others too and
+      // reports via net.onClaim(spawnIdx, byId). net.role 'guest' -> mirror only.
+      update(dt, elapsed, playerPos, net = null, canSpawn = false) {
+        // Muzzle flash decay (runs in every role)
+        if (this.flashT > 0) {
+          this.flashT = Math.max(0, this.flashT - dt);
+          const k = this.flashT / 0.07;
+          this.flashSprite.material.opacity = k;
+          this.flashLight.intensity = 26 * k;
+          if (this.flashT <= 0) this.flashSprite.visible = false;
+        }
+
+        const isGuest = Boolean(net && net.role === 'guest');
+
+        // Rare spawn roll: first at ~22s, then a 35% roll every 20s while no
+        // pickup is sitting in the world. At most one live pickup at a time.
+        if (!isGuest && canSpawn && this.items.length === 0 && this.spawnPoints.length > 0) {
+          this.spawnTimer -= dt;
+          if (this.spawnTimer <= 0) {
+            this.spawnTimer = 20;
+            if (Math.random() < 0.35) {
+              const idx = (Math.random() * this.spawnPoints.length) | 0;
+              this._spawnAt(idx);
+            }
+          }
+        }
+
+        for (let i = this.items.length - 1; i >= 0; i--) {
+          const it = this.items[i];
+          it.group.position.y = it.basePos.y + 0.55 + Math.sin(elapsed * 2.2 + it.phase) * 0.07;
+          it.group.rotation.y = elapsed * 1.1 + it.phase;
+
+          if (isGuest) continue;
+
+          const near = (p) => {
+            const hDist = Math.hypot(p.x - it.basePos.x, p.z - it.basePos.z);
+            const vDist = Math.abs((p.y + 0.9) - (it.basePos.y + 0.55));
+            return hDist < 1.45 && vDist < 1.65;
+          };
+
+          let claimer = null;
+          let local = false;
+          if (playerPos && !this.held && near(playerPos)) {
+            claimer = net ? net.localId : 'local';
+            local = true;
+          } else if (net && net.others) {
+            for (const o of net.others) {
+              if (o.pos && !this.heldBy.has(o.id) && near(o.pos)) {
+                claimer = o.id;
+                break;
+              }
+            }
+          }
+
+          if (claimer !== null) {
+            this._removeItemAt(i);
+            this.heldBy.add(claimer);
+            if (local) {
+              this.setHeld(true);
+              if (this.audio) this.audio.playShotgunPickup();
+            }
+            if (net && net.onClaim) net.onClaim(it.spawnIdx, claimer);
+          }
+        }
+      }
+    }
+
     const physics = new PhysicsWorld();
     const dustTex = ProceduralTextures.createSoftRadial('rgba(255,250,240,0.85)', 'rgba(255,250,240,0)', 64);
     const particles = new DustParticleSystem(scene, dustTex, 84);
@@ -6214,6 +6535,15 @@ _buildHollowLane() {
         this.dashCooldown = 0;
         this.dashDir = new THREE.Vector3();
         this.onDash = null;
+        // Optional interceptor for the Evade key/button (e.g. shotgun while
+        // held). Return true to consume the press instead of dashing.
+        this.onEvadeOverride = null;
+
+        // Footstep stride accumulator (distance-based, grounded only)
+        this.onFootstep = null;
+        this._stepAcc = 0;
+        this._stepPrevX = this.position.x;
+        this._stepPrevZ = this.position.z;
 
         this.keys = {};
         this.mobileInput = { x: 0, y: 0, active: false, sprinting: false, dancing: false };
@@ -6256,6 +6586,7 @@ _buildHollowLane() {
       }
 
       triggerDash() {
+        if (this.onEvadeOverride && this.onEvadeOverride()) return true;
         if (this.dashCooldown > 0 || this.dashTimer > 0) return false;
 
         let fwd = (this.keys.KeyW || this.keys.ArrowUp ? 1 : 0) - (this.keys.KeyS || this.keys.ArrowDown ? 1 : 0);
@@ -6416,6 +6747,26 @@ _buildHollowLane() {
 
         this._moveHorizontal(this.velocity.x * dt, this.velocity.z * dt);
         this._moveVertical(this.velocity.y * dt);
+
+        // Footsteps: accumulate grounded travel distance; one tap per stride
+        // (longer stride at sprint = slower cadence per metre, faster overall)
+        {
+          const stepDx = this.position.x - this._stepPrevX;
+          const stepDz = this.position.z - this._stepPrevZ;
+          this._stepPrevX = this.position.x;
+          this._stepPrevZ = this.position.z;
+          if (this.grounded && this.onFootstep) {
+            const sprinting = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || this.mobileInput.sprinting);
+            this._stepAcc += Math.hypot(stepDx, stepDz);
+            const stride = sprinting ? 2.9 : 2.05;
+            if (this._stepAcc >= stride) {
+              this._stepAcc -= stride;
+              this.onFootstep(sprinting);
+            }
+          } else if (!this.grounded) {
+            this._stepAcc = Math.min(this._stepAcc, 0.6);
+          }
+        }
 
         if (this.position.y < -12 || Number.isNaN(this.position.x)) {
           this.position.copy(CONFIG.spawnPoint);
@@ -6874,6 +7225,97 @@ _buildHollowLane() {
           gain.connect(this.ctx.destination);
           osc.start(t0);
           osc.stop(t0 + 0.24);
+        });
+      }
+
+      // Shared 1s white-noise buffer for procedural taps & blasts (built once)
+      _noiseBuffer() {
+        if (this._noiseBuf) return this._noiseBuf;
+        const len = this.ctx.sampleRate;
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        this._noiseBuf = buf;
+        return buf;
+      }
+
+      // Faint footstep tap: short filtered noise tick. Sprint steps land a
+      // little lower, louder and longer than walk steps.
+      playFootstep(sprinting = false) {
+        if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this._noiseBuffer();
+        src.playbackRate.value = 0.85 + Math.random() * 0.3;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = sprinting ? 340 + Math.random() * 60 : 520 + Math.random() * 90;
+        filter.Q.value = 1.1;
+        const gain = this.ctx.createGain();
+        const peak = sprinting ? 0.075 : 0.048;
+        const dur = sprinting ? 0.085 : 0.06;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now, Math.random() * 0.4);
+        src.stop(now + dur + 0.02);
+      }
+
+      // Procedural shotgun blast: noise crack + low thump, no audio file
+      playShotgunBlast() {
+        if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        // Crack: broadband noise through a collapsing low-pass
+        const src = this.ctx.createBufferSource();
+        src.buffer = this._noiseBuffer();
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(3400, now);
+        filter.frequency.exponentialRampToValueAtTime(240, now + 0.3);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.5, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now, Math.random() * 0.3);
+        src.stop(now + 0.38);
+        // Thump: sine drop for body
+        const osc = this.ctx.createOscillator();
+        const oGain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(130, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.22);
+        oGain.gain.setValueAtTime(0.001, now);
+        oGain.gain.linearRampToValueAtTime(0.42, now + 0.008);
+        oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        osc.connect(oGain);
+        oGain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      }
+
+      // Short metallic two-note clack when the shotgun is picked up
+      playShotgunPickup() {
+        if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        [186.0, 124.0].forEach((freq, idx) => {
+          const t0 = now + idx * 0.07;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(freq, t0);
+          gain.gain.setValueAtTime(0.001, t0);
+          gain.gain.linearRampToValueAtTime(0.07, t0 + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.1);
         });
       }
 
@@ -9302,6 +9744,8 @@ _buildHollowLane() {
       return secBot;
     };
     const powerUps = new PowerUpManager(scene, particles, chaseAudio, world.powerUpSpawns);
+    const buffFx = new BuffEffects(scene);
+    const shotgun = new ShotgunSystem(scene, physics, chaseAudio, world.powerUpSpawns, camera);
 
     const bannerEl = document.getElementById('banner-toast');
     const vignetteEl = document.getElementById('danger-vignette');
@@ -9924,6 +10368,145 @@ _buildHollowLane() {
       }
     };
     const mobileControls = new MobileControls(controller);
+
+    // --- FOOTSTEPS (local player only; controller only steps during play) ---
+    controller.onFootstep = (sprinting) => chaseAudio.playFootstep(sprinting);
+
+    // --- SHOTGUN: bot removal, hitscan, Q-override & HUD ---
+    // The primary chaser is a const referenced across the sim, so it is
+    // retired in place (detached, flagged _dead, parked far below the map);
+    // secondaries are spliced out and disposed, matching guest reconciliation.
+    const retirePrimaryBot = (bot) => {
+      bot._dead = true;
+      scene.remove(bot.rig.root);
+      scene.remove(bot.blobShadow);
+      scene.remove(bot.pathLine);
+      bot.rig.root.visible = false;
+      bot.blobShadow.visible = false;
+      bot.pathLine.visible = false;
+      bot.position.set(0, -500, 0);
+      bot.velocity.set(0, 0, 0);
+      bot.path = [];
+      bot.pathIndex = 0;
+    };
+
+    const applyBotKill = (bot) => {
+      if (!bot || bot._dead) return -1;
+      particles.spawn(bot.position, 16, 0.85, 2.6, 0xef4444);
+      brainrotMixer._stopVoice(bot);
+      let idx = 0;
+      if (bot === chaser) {
+        retirePrimaryBot(bot);
+      } else {
+        const i = secondaryChasers.indexOf(bot);
+        if (i < 0) return -1;
+        idx = i + 1;
+        secondaryChasers.splice(i, 1);
+        bot.dispose();
+      }
+      if (chaseSongBot === bot) chaseSongBot = null;
+      return idx;
+    };
+
+    const applyBotKillByIndex = (idx, broadcastIt) => {
+      const bots = [chaser, ...secondaryChasers];
+      const used = applyBotKill(bots[idx]);
+      if (used >= 0 && broadcastIt && NET.mode === 'host') {
+        broadcast({ t: 'ev', k: 'bot_killed', idx: used });
+      }
+      return used;
+    };
+
+    const SG_RANGE = 55;
+    const _sgRay = new THREE.Ray();
+    const _sgCenter = new THREE.Vector3();
+    const shotgunRayHitBot = (origin, dir) => {
+      // Nearest wall hit (slab test over physics boxes; ramps not tested)
+      let wallDist = SG_RANGE;
+      for (const b of physics.boxes) {
+        let tmin = 0;
+        let tmax = wallDist;
+        let miss = false;
+        const axes = [
+          [origin.x, dir.x, b.minX, b.maxX],
+          [origin.y, dir.y, b.minY, b.maxY],
+          [origin.z, dir.z, b.minZ, b.maxZ],
+        ];
+        for (const [o, d, mn, mx] of axes) {
+          if (Math.abs(d) < 1e-8) {
+            if (o < mn || o > mx) { miss = true; break; }
+          } else {
+            let t1 = (mn - o) / d;
+            let t2 = (mx - o) / d;
+            if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+            tmin = Math.max(tmin, t1);
+            tmax = Math.min(tmax, t2);
+            if (tmin > tmax) { miss = true; break; }
+          }
+        }
+        if (!miss && tmin < wallDist) wallDist = tmin;
+      }
+      _sgRay.set(origin, dir);
+      let bestIdx = -1;
+      let bestT = wallDist;
+      const bots = [chaser, ...secondaryChasers];
+      for (let i = 0; i < bots.length; i++) {
+        const bot = bots[i];
+        if (!bot || bot._dead) continue;
+        _sgCenter.copy(bot.position);
+        _sgCenter.y += 0.95;
+        const t = (_sgCenter.x - origin.x) * dir.x + (_sgCenter.y - origin.y) * dir.y + (_sgCenter.z - origin.z) * dir.z;
+        if (t < 0 || t > bestT) continue;
+        if (_sgRay.distanceSqToPoint(_sgCenter) < 0.95 * 0.95) {
+          bestT = t;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
+    };
+
+    const fireShotgun = () => {
+      chaseAudio.playShotgunBlast();
+      cameraRig.triggerShake(0.32);
+      shotgun.flash(camera);
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const hitIdx = shotgunRayHitBot(camera.position, dir);
+      if (NET.mode === 'guest') {
+        // Host stays authoritative: it validates the claim & executes the kill
+        safeSend(NET.hostConn, { t: 'sgfire', bot: hitIdx });
+      } else if (hitIdx >= 0) {
+        applyBotKillByIndex(hitIdx, true);
+        showBanner('Nextbot destroyed', 2000, true);
+      }
+    };
+
+    // While the shotgun is held, Q (and the mobile Evade button, which calls
+    // the same triggerDash path) fires it instead of dashing. E is untouched.
+    controller.onEvadeOverride = () => {
+      if (!shotgun.held) return false;
+      if (NET.spectating || isGameOver || inMainMenu) return false;
+      shotgun.setHeld(false);
+      if (NET.mode === 'host') shotgun.heldBy.delete(NET.myId);
+      fireShotgun();
+      return true;
+    };
+
+    const shotgunHudEl = document.getElementById('shotgun-hud');
+    let lastShotgunHeld = null;
+    const updateShotgunHud = () => {
+      const heldNow = shotgun.held;
+      if (heldNow === lastShotgunHeld) return;
+      lastShotgunHeld = heldNow;
+      if (shotgunHudEl) shotgunHudEl.classList.toggle('held', heldNow);
+      if (heldNow) {
+        if (mobileDashLabelEl) mobileDashLabelEl.textContent = 'FIRE';
+        showBanner('Shotgun acquired — [Q] to fire', 1600);
+      } else {
+        lastDashStateKey = ''; // hand the mobile label back to the dash HUD
+      }
+    };
+
     chaser.respawnFarFrom(controller.position, 0.5);
 
     // Unlock Web Audio cleanly on first user interaction
@@ -10059,7 +10642,7 @@ _buildHollowLane() {
         showBanner('Respawning the bot is solo-only', 1500);
         return;
       }
-      chaser.respawnFarFrom(controller.position, 1.5, 0);
+      if (!chaser._dead) chaser.respawnFarFrom(controller.position, 1.5, 0);
       secondaryChasers.forEach((sec, idx) => sec.respawnFarFrom(controller.position, 1.5, (idx + 1) % 4));
       showBanner('Chaser Bot respawned far away', 1500);
     };
@@ -10851,6 +11434,7 @@ _buildHollowLane() {
         controller.velocity.set(0, 0, 0);
         chaser.respawnFarFrom(controller.position, 0.3, 0);
         if (typeof powerUps !== 'undefined') powerUps.reset(controller, NET.mode !== 'guest');
+        if (typeof shotgun !== 'undefined') shotgun.reset();
       }
       syncMapUI();
     };
@@ -10906,6 +11490,14 @@ _buildHollowLane() {
       chaseSongBot = null;
       chaser.speedMultiplier = 1.0;
       powerUps.reset(controller, NET.mode !== 'guest');
+      shotgun.reset();
+      // A shotgun-killed primary is retired in place; revive it for the new round
+      if (chaser._dead) {
+        chaser._dead = false;
+        scene.add(chaser.rig.root);
+        scene.add(chaser.blobShadow);
+        scene.add(chaser.pathLine);
+      }
       chaser.respawnFarFrom(controller.position, 0.3, 0);
       refreshTryAgainButton();
 
@@ -11797,6 +12389,16 @@ _buildHollowLane() {
     });
     const GUEST_POWERUP_NET = { role: 'guest' };
 
+    const hostShotgunNet = (targets) => ({
+      role: 'host',
+      localId: NET.myId,
+      others: targets ? targets.filter((t) => t.id !== NET.myId) : [],
+      onClaim: (spawnIdx, byId) => {
+        broadcast({ t: 'ev', k: 'sg_claim', idx: spawnIdx, by: byId });
+      },
+    });
+    const GUEST_SHOTGUN_NET = { role: 'guest' };
+
     // --- Host: room lifecycle ---
     const startHosting = (name, attempt = 0) => {
       if (NET_USE_P2P && typeof window.Peer !== 'function') {
@@ -11909,6 +12511,7 @@ _buildHollowLane() {
           map: activeRoundMap,
           diff: BOT_CONFIG.preset,
           pu: powerUps.serialize(),
+          sg: shotgun.serialize(),
           players: lobbyList(),
         });
         broadcastLobby();
@@ -11929,6 +12532,23 @@ _buildHollowLane() {
         };
         const r = NET.remotes.get(id);
         if (r && p.alive) r.applyState(p.state);
+      } else if (msg.t === 'sgfire') {
+        // Guest fired its shotgun: host validates the holder & the claimed
+        // hit (bot index + generous range sanity), then executes the kill.
+        const p = NET.players.get(id);
+        if (!p || !p.alive || !shotgun.heldBy.has(id)) return;
+        shotgun.heldBy.delete(id);
+        const bots = [chaser, ...secondaryChasers];
+        const bot = bots[msg.bot | 0];
+        if (bot && !bot._dead && p.state) {
+          const dx = p.state.x - bot.position.x;
+          const dy = p.state.y - bot.position.y;
+          const dz = p.state.z - bot.position.z;
+          if (dx * dx + dy * dy + dz * dz <= 80 * 80) {
+            applyBotKillByIndex(msg.bot | 0, true);
+            showBanner('A Nextbot was destroyed', 2000, true);
+          }
+        }
       } else if (msg.t === 'bye') {
         hostDropGuest(id, 'left');
         try { conn.close(); } catch (_) {}
@@ -12083,6 +12703,7 @@ _buildHollowLane() {
           guestApplyDifficulty(msg.diff);
           applyMediaPick(msg.media);
           powerUps.applySync(msg.pu);
+          shotgun.applySync(msg.sg);
           const me = NET.players.get(NET.myId);
           if (msg.phase === 'COUNTDOWN') {
             beginStartCountdown(true);
@@ -12232,6 +12853,20 @@ _buildHollowLane() {
             powerUps.grantBuff(msg.ty === 'jump' ? 'jump' : 'speed', sp || null, showBanner);
           }
           break;
+        case 'sg_sync':
+          shotgun.applySync(msg.items);
+          break;
+        case 'sg_claim':
+          shotgun.removeAt(msg.idx | 0);
+          if (msg.by === NET.myId) {
+            shotgun.setHeld(true);
+            chaseAudio.playShotgunPickup();
+          }
+          break;
+        case 'bot_killed':
+          applyBotKillByIndex(msg.idx | 0, false);
+          showBanner('A Nextbot was destroyed', 2000, true);
+          break;
         case 'caught':
           if (typeof msg.id === 'string') onPlayerCaught(msg.id);
           break;
@@ -12327,6 +12962,10 @@ _buildHollowLane() {
           powerUps.dirty = false;
           broadcast({ t: 'ev', k: 'pu_sync', items: powerUps.serialize() });
         }
+        if (shotgun.dirty) {
+          shotgun.dirty = false;
+          broadcast({ t: 'ev', k: 'sg_sync', items: shotgun.serialize() });
+        }
         if (NET.sendAcc >= HOST_TICK) {
           NET.sendAcc = Math.min(NET.sendAcc - HOST_TICK, HOST_TICK);
           if (NET.guests.size > 0) broadcast(buildWorldSnapshot());
@@ -12413,12 +13052,12 @@ _buildHollowLane() {
           if (!spectating) controller.stepPhysics(subDt);
           if (botSpawned && !isGuest) {
             if (isHost) {
-              if (chaser._huntTarget) chaser.stepPhysics(subDt, chaser._huntTarget.pos, chaser._huntTarget.vel);
+              if (!chaser._dead && chaser._huntTarget) chaser.stepPhysics(subDt, chaser._huntTarget.pos, chaser._huntTarget.vel);
               for (const sec of secondaryChasers) {
                 if (sec._huntTarget) sec.stepPhysics(subDt, sec._huntTarget.pos, sec._huntTarget.vel);
               }
             } else {
-              chaser.stepPhysics(subDt, controller.position, controller.velocity);
+              if (!chaser._dead) chaser.stepPhysics(subDt, controller.position, controller.velocity);
               for (let s = 0; s < secondaryChasers.length; s++) secondaryChasers[s]._swarmSlot = s;
               for (const sec of secondaryChasers) {
                 sec._swarmLeader = chaser;
@@ -12430,12 +13069,21 @@ _buildHollowLane() {
         if (isGuest) guestStepBots(dt);
 
         if (!spectating) controller.updateVisuals(dt);
+        buffFx.update(
+          dt, elapsed, controller.position, controller.velocity,
+          Math.hypot(controller.velocity.x, controller.velocity.z),
+          powerUps.hasSpeedBoost(), powerUps.hasJumpBoost(),
+          !spectating && !inMainMenu
+        );
         if (!isHost && !isGuest) {
           powerUps.update(dt, elapsed, controller.position, controller, showBanner);
+          shotgun.update(dt, elapsed, controller.position, null, botSpawned);
         } else if (isHost) {
           powerUps.update(dt, elapsed, spectating ? null : controller.position, controller, showBanner, hostPowerUpNet(hostTargets));
+          shotgun.update(dt, elapsed, spectating ? null : controller.position, hostShotgunNet(hostTargets), botSpawned);
         } else {
           powerUps.update(dt, elapsed, spectating ? null : controller.position, controller, showBanner, GUEST_POWERUP_NET);
+          shotgun.update(dt, elapsed, spectating ? null : controller.position, GUEST_SHOTGUN_NET, false);
         }
         if (isHost || isGuest) updateRemotePlayers(dt);
 
@@ -12448,8 +13096,9 @@ _buildHollowLane() {
           blackoutRemaining > 0 ? 0.022 : 0
         );
         updateDashHud();
+        updateShotgunHud();
         const primaryPathTarget = isHost && chaser._huntTarget ? chaser._huntTarget.pos : controller.position;
-        chaser.updateVisuals(dt, primaryPathTarget, camera.position, botSpawned);
+        if (!chaser._dead) chaser.updateVisuals(dt, primaryPathTarget, camera.position, botSpawned);
         for (const sec of secondaryChasers) {
           const secPathTarget = isHost && sec._huntTarget ? sec._huntTarget.pos : controller.position;
           sec.updateVisuals(dt, secPathTarget, camera.position, botSpawned);
