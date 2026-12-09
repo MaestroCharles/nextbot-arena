@@ -2105,6 +2105,7 @@
       <button class="map-btn" type="button" data-map="hollow" aria-pressed="false">Hollow Lane</button>
       <button class="map-btn" type="button" data-map="backrooms" aria-pressed="false">The Backrooms</button>
       <button class="map-btn" type="button" data-map="garage" aria-pressed="false">Parking Garage</button>
+      <button class="map-btn" type="button" data-map="skatepark" aria-pressed="false">Super Skate Park</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
@@ -2313,7 +2314,7 @@
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
 
-    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage'];
+    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -6288,12 +6289,357 @@ _buildParkingGarage() {
     });
   }
 
+_buildSuperSkatePark() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Sunny Daylight Sky & Skate Park Textures (MeshStandardMaterial, no vertexColors) ──
+    const makeTex = (w, h, rx, ry, drawFn, repeat = true) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      if (repeat) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(rx, ry);
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const skyTex = makeTex(1024, 512, 1, 1, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0,  '#2b82d9');
+      grad.addColorStop(0.38, '#5eb5f7');
+      grad.addColorStop(0.62, '#a8dcff');
+      grad.addColorStop(0.80, '#e8f4ff');
+      grad.addColorStop(1.0,  '#fff4dc');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.68)';
+      for (let i = 0; i < 22; i++) {
+        const cx = (i * 97 + 40) % w;
+        const cy = 90 + ((i * 53) % 150);
+        const rx = 42 + (i % 4) * 20;
+        const ry = 14 + (i % 3) * 7;
+        g.beginPath();
+        g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, false);
+
+    const floorTex = makeTex(512, 512, 24, 24, (g, w, h) => {
+      g.fillStyle = '#d4d2c9';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 3200; i++) {
+        const v = 198 + ((i * 29) % 24);
+        g.fillStyle = `rgb(${v},${v - 2},${v - 8})`;
+        g.fillRect((i * 83) % w, (i * 149) % h, 2, 2);
+      }
+      g.strokeStyle = 'rgba(130,128,120,0.42)';
+      g.lineWidth = 3;
+      g.strokeRect(1.5, 1.5, w - 3, h - 3);
+      g.beginPath();
+      g.moveTo(0, h * 0.5); g.lineTo(w, h * 0.5);
+      g.moveTo(w * 0.5, 0); g.lineTo(w * 0.5, h);
+      g.stroke();
+    });
+
+    const rampTex = makeTex(512, 512, 2, 2, (g, w, h) => {
+      g.fillStyle = '#d9c9a8';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2200; i++) {
+        const v = 195 + ((i * 19) % 24);
+        g.fillStyle = `rgb(${v},${v - 14},${v - 38})`;
+        g.fillRect((i * 71) % w, (i * 113) % h, 3, 2);
+      }
+      g.strokeStyle = 'rgba(110,94,68,0.28)';
+      g.lineWidth = 2;
+      for (let p = 128; p < w; p += 128) {
+        g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke();
+        g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
+      }
+      g.fillStyle = '#1998a8';
+      g.fillRect(0, 0, w, 16);
+      g.fillStyle = '#ef5b3c';
+      g.fillRect(0, h - 16, w, 16);
+    });
+
+    const deckTex = makeTex(512, 512, 4, 4, (g, w, h) => {
+      g.fillStyle = '#e0ddd3';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(120,125,132,0.35)';
+      g.lineWidth = 3;
+      g.strokeRect(2, 2, w - 4, h - 4);
+      g.fillStyle = '#f4b942';
+      g.fillRect(0, 0, w, 14);
+    });
+
+    const wallTex = makeTex(512, 512, 18, 1, (g, w, h) => {
+      g.fillStyle = '#ebe6da';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#1998a8';
+      g.fillRect(0, h - 165, w, 52);
+      g.fillStyle = '#ef5b3c';
+      g.fillRect(0, h - 113, w, 38);
+      g.fillStyle = '#f4b942';
+      g.fillRect(0, h - 75, w, 30);
+      g.fillStyle = '#25323d';
+      for (let x = -60; x < w + 60; x += 128) {
+        g.beginPath();
+        g.moveTo(x, h - 165); g.lineTo(x + 36, h - 165);
+        g.lineTo(x - 10, h - 45); g.lineTo(x - 46, h - 45);
+        g.closePath(); g.fill();
+      }
+      g.fillStyle = '#b9b4a8';
+      g.fillRect(0, h - 45, w, 45);
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat  = makeMat({ map: floorTex, roughness: 0.85, metalness: 0.04 });
+    const rampMat   = makeMat({ map: rampTex, roughness: 0.72, metalness: 0.06 });
+    const deckMat   = makeMat({ map: deckTex, roughness: 0.80, metalness: 0.05 });
+    const wallMat   = makeMat({ map: wallTex, roughness: 0.84, metalness: 0.04 });
+    const tealMat   = makeMat({ color: 0x1998a8, roughness: 0.55, metalness: 0.14 });
+    const coralMat  = makeMat({ color: 0xef5b3c, roughness: 0.55, metalness: 0.14 });
+    const goldMat   = makeMat({ color: 0xf4b942, roughness: 0.48, metalness: 0.22 });
+    const railMat   = makeMat({ color: 0x36404a, roughness: 0.30, metalness: 0.72 });
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    // ── 0. 150×150m Sunlit Skate Concrete Floor & 10m Mural Perimeter Walls ──
+    this._addBox(0, -1.0, 0, 150, 1.0, 150, floorMat, true, false);
+    this._addBox(0, 0, -75.5, 152, 10.0, 1.0, wallMat, true, false);
+    this._addBox(0, 0,  75.5, 152, 10.0, 1.0, wallMat, true, false);
+    this._addBox(-75.5, 0, 0, 1.0, 10.0, 152, wallMat, true, false);
+    this._addBox( 75.5, 0, 0, 1.0, 10.0, 152, wallMat, true, false);
+
+    // ── 1. Central 4-Way Mega Pyramid Funbox (centered at (0, -8), spawn (0, 10) clear) ──
+    span(-6.0, 6.0, 0, 3.2, -14.0, -2.0, deckMat);
+    this._addWedgeRamp(-6.0,  6.0,  -2.0,   6.0, 0, 3.2, '-z', rampMat);
+    this._addWedgeRamp(-6.0,  6.0, -22.0, -14.0, 0, 3.2, '+z', rampMat);
+    this._addWedgeRamp(-14.0, -6.0, -14.0, -2.0, 0, 3.2, '+x', rampMat);
+    this._addWedgeRamp(  6.0, 14.0, -14.0, -2.0, 0, 3.2, '-x', rampMat);
+    span(-2.8, 2.8, 3.2, 3.75, -8.5, -7.5, goldMat);
+
+    // ── 2. Giant North Half-Pipe / Vert Valley (z: -66..-18, x: -42..42) ──
+    span(-30.0, 30.0, 0, 5.2, -66.0, -58.0, deckMat);
+    this._addWedgeRamp(-30.0,  30.0, -58.0, -46.0, 0, 5.2, '-z', rampMat);
+    this._addWedgeRamp(-42.0, -30.0, -65.0, -59.0, 0, 5.2, '+x', tealMat);
+    this._addWedgeRamp( 30.0,  42.0, -65.0, -59.0, 0, 5.2, '-x', tealMat);
+    span(-30.0, 30.0, 5.05, 5.28, -58.2, -57.9, railMat, false, false);
+
+    // Opposing South Half-Pipe Bank (3.2m, 6m flat trough z: -46..-40)
+    span(-22.0, 22.0, 0, 3.2, -32.0, -26.0, deckMat);
+    this._addWedgeRamp(-22.0,  22.0, -40.0, -32.0, 0, 3.2, '+z', rampMat);
+    this._addWedgeRamp(-22.0, -12.0, -26.0, -18.0, 0, 3.2, '-z', coralMat);
+    this._addWedgeRamp( 12.0,  22.0, -26.0, -18.0, 0, 3.2, '-z', coralMat);
+
+    // ── 3. West Double-Tier Street Plaza & Sharp Spine Transfer (x: -66..-22) ──
+    span(-66.0, -52.0, 0, 3.6, -24.0, 24.0, deckMat);
+    this._addWedgeRamp(-52.0, -43.0, -22.0, -12.0, 0, 3.6, '-x', rampMat);
+    this._addWedgeRamp(-52.0, -43.0,  -5.0,   5.0, 0, 3.6, '-x', tealMat);
+    this._addWedgeRamp(-52.0, -43.0,  12.0,  22.0, 0, 3.6, '-x', rampMat);
+    this._addWedgeRamp(-62.0, -56.0, -34.0, -24.0, 0, 3.6, '+z', rampMat);
+    this._addWedgeRamp(-62.0, -56.0,  24.0,  34.0, 0, 3.6, '-z', rampMat);
+
+    // Upper West Kicker Box (3.6 -> 5.6m)
+    span(-66.0, -56.0, 3.6, 5.6, -6.0, 6.0, coralMat);
+    this._addWedgeRamp(-65.0, -57.0, -14.0, -6.0, 3.6, 5.6, '+z', goldMat);
+    this._addWedgeRamp(-65.0, -57.0,   6.0, 14.0, 3.6, 5.6, '-z', goldMat);
+
+    // Mid-West Sharp Spine Transfer (x: -36..-22, z: -8..8)
+    span(-30.0, -28.0, 0, 2.4, -8.0, 8.0, tealMat);
+    this._addWedgeRamp(-36.0, -30.0, -8.0, 8.0, 0, 2.4, '+x', rampMat);
+    this._addWedgeRamp(-28.0, -22.0, -8.0, 8.0, 0, 2.4, '-x', rampMat);
+
+    // ── 4. East Speed-Bowl & Stepped Quarter-Pipe Wall (x: 22..66) ──
+    span(52.0, 66.0, 0, 4.0, -24.0, 24.0, deckMat);
+    this._addWedgeRamp(42.0, 52.0, -22.0, -10.0, 0, 4.0, '+x', rampMat);
+    this._addWedgeRamp(42.0, 52.0,  10.0,  22.0, 0, 4.0, '+x', rampMat);
+    this._addWedgeRamp(56.0, 62.0, -34.0, -24.0, 0, 4.0, '+z', rampMat);
+    this._addWedgeRamp(56.0, 62.0,  24.0,  34.0, 0, 4.0, '-z', rampMat);
+
+    // East Upper Balcony Overlook (4.0 -> 6.4m)
+    span(56.0, 66.0, 4.0, 6.4, -8.0, 8.0, tealMat);
+    this._addWedgeRamp(57.0, 65.0, -16.0, -8.0, 4.0, 6.4, '+z', goldMat);
+    this._addWedgeRamp(57.0, 65.0,   8.0, 16.0, 4.0, 6.4, '-z', goldMat);
+
+    // Mid-East Sharp A-Frame Transfer (x: 22..36, z: -8..8)
+    span(28.0, 30.0, 0, 2.4, -8.0, 8.0, coralMat);
+    this._addWedgeRamp(22.0, 28.0, -8.0, 8.0, 0, 2.4, '+x', rampMat);
+    this._addWedgeRamp(30.0, 36.0, -8.0, 8.0, 0, 2.4, '-x', rampMat);
+
+    // ── 5. South Grand Roll-In & Twin Launch Banks (z: 23..66) ──
+    span(-24.0, 24.0, 0, 4.4, 54.0, 66.0, deckMat);
+    this._addWedgeRamp(-22.0,  -8.0, 43.0, 54.0, 0, 4.4, '+z', rampMat);
+    this._addWedgeRamp(  8.0,  22.0, 43.0, 54.0, 0, 4.4, '+z', rampMat);
+    this._addWedgeRamp(-35.0, -24.0, 56.0, 64.0, 0, 4.4, '+x', coralMat);
+    this._addWedgeRamp( 24.0,  35.0, 56.0, 64.0, 0, 4.4, '-x', coralMat);
+
+    // South Mid-Court Spine Kicker (z: 23..37, x: -10..10)
+    span(-10.0, 10.0, 0, 2.2, 29.0, 31.0, goldMat);
+    this._addWedgeRamp(-10.0, 10.0, 23.0, 29.0, 0, 2.2, '+z', rampMat);
+    this._addWedgeRamp(-10.0, 10.0, 31.0, 37.0, 0, 2.2, '-z', rampMat);
+
+    // ── 6. Four Corner Banked Quarter-Pipes (±56..±68, clear of ±44 bot spawns) ──
+    span(-68.0, -56.0, 0, 3.2, -68.0, -56.0, tealMat);
+    this._addWedgeRamp(-56.0, -48.0, -66.0, -58.0, 0, 3.2, '-x', rampMat);
+    this._addWedgeRamp(-66.0, -58.0, -56.0, -48.0, 0, 3.2, '-z', rampMat);
+
+    span(56.0, 68.0, 0, 3.2, -68.0, -56.0, coralMat);
+    this._addWedgeRamp(48.0, 56.0, -66.0, -58.0, 0, 3.2, '+x', rampMat);
+    this._addWedgeRamp(58.0, 66.0, -56.0, -48.0, 0, 3.2, '-z', rampMat);
+
+    span(-68.0, -56.0, 0, 3.2, 56.0, 68.0, coralMat);
+    this._addWedgeRamp(-56.0, -48.0, 58.0, 66.0, 0, 3.2, '-x', rampMat);
+    this._addWedgeRamp(-66.0, -58.0, 48.0, 56.0, 0, 3.2, '+z', rampMat);
+
+    span(56.0, 68.0, 0, 3.2, 56.0, 68.0, tealMat);
+    this._addWedgeRamp(48.0, 56.0, 58.0, 66.0, 0, 3.2, '+x', rampMat);
+    this._addWedgeRamp(58.0, 66.0, 48.0, 56.0, 0, 3.2, '+z', rampMat);
+
+    // Decorative skate-park perimeter stadium light masts (non-colliding)
+    for (const [lx, lz] of [[-72, -36], [-72, 36], [72, -36], [72, 36], [-36, -72], [36, -72], [-36, 72], [36, 72]]) {
+      this._addBox(lx, 0, lz, 0.7, 15.5, 0.7, railMat, false, false);
+      this._addBox(lx, 15.5, lz, 2.8, 0.6, 1.2, goldMat, false, false);
+    }
+
+    // ── 7. Full 150×150 Bot Parkour Navigation Graph (Stitched into Inner <=47.5 Ground Grid) ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);
+    addN('g_pyr_s', 0, 0, 7.5, true);
+    addN('g_pyr_n', 0, 0, -23.5, true);
+    addN('g_pyr_w', -16.0, 0, -8.0, true);
+    addN('g_pyr_e',  16.0, 0, -8.0, true);
+    addN('g_hp_trough', 0, 0, -43.0, true);
+    addN('g_w_mid', -40.0, 0, 0, true);
+    addN('g_e_mid',  40.0, 0, 0, true);
+    addN('g_nw_in', -44.0, 0, -44.0, true);
+    addN('g_ne_in',  44.0, 0, -44.0, true);
+    addN('g_sw_in', -44.0, 0,  44.0, true);
+    addN('g_se_in',  44.0, 0,  44.0, true);
+    addN('g_s_mid',   0.0, 0,  40.0, true);
+
+    addN('pyr_top_s', 0, 3.2, -4.0);
+    addN('pyr_top_n', 0, 3.2, -12.0);
+    addE('g_pyr_s', 'pyr_top_s', 'ramp');
+    addE('g_pyr_n', 'pyr_top_n', 'ramp');
+    addE('g_pyr_w', 'pyr_top_s', 'ramp');
+    addE('g_pyr_e', 'pyr_top_s', 'ramp');
+    addE('pyr_top_s', 'pyr_top_n', 'walk');
+
+    addN('hp_s_deck', 0, 3.2, -29.0);
+    addN('hp_n_c',   0.0, 5.2, -62.0);
+    addN('hp_n_w', -26.0, 5.2, -62.0);
+    addN('hp_n_e',  26.0, 5.2, -62.0);
+    addN('g_hp_w_out', -44.0, 0, -62.0);
+    addN('g_hp_e_out',  44.0, 0, -62.0);
+    addE('g_hp_trough', 'hp_s_deck', 'ramp');
+    addE('hp_s_deck', 'g_pyr_n', 'drop');
+    addE('g_hp_trough', 'hp_n_c', 'ramp');
+    addE('hp_n_c', 'hp_n_w', 'walk');
+    addE('hp_n_c', 'hp_n_e', 'walk');
+    addE('hp_n_w', 'g_hp_w_out', 'ramp');
+    addE('hp_n_e', 'g_hp_e_out', 'ramp');
+    addE('g_hp_w_out', 'g_nw_in', 'walk');
+    addE('g_hp_e_out', 'g_ne_in', 'walk');
+
+    addN('w_spine', -29.0, 2.4, 0);
+    addN('w_plaza_n', -59.0, 3.6, -18.0);
+    addN('w_plaza_s', -59.0, 3.6,  18.0);
+    addN('w_kicker',  -61.0, 5.6,   0.0);
+    addN('g_w_n_out', -59.0, 0, -38.0);
+    addN('g_w_s_out', -59.0, 0,  38.0);
+    addE('g_pyr_w', 'w_spine', 'ramp');
+    addE('w_spine', 'g_w_mid', 'ramp');
+    addE('g_w_mid', 'w_plaza_n', 'ramp');
+    addE('g_w_mid', 'w_plaza_s', 'ramp');
+    addE('w_plaza_n', 'w_kicker', 'ramp');
+    addE('w_plaza_s', 'w_kicker', 'ramp');
+    addE('w_plaza_n', 'g_w_n_out', 'ramp');
+    addE('w_plaza_s', 'g_w_s_out', 'ramp');
+    addE('g_w_n_out', 'g_nw_in', 'walk');
+    addE('g_w_s_out', 'g_sw_in', 'walk');
+
+    addN('e_spine', 29.0, 2.4, 0);
+    addN('e_bowl_n', 59.0, 4.0, -18.0);
+    addN('e_bowl_s', 59.0, 4.0,  18.0);
+    addN('e_balc',   61.0, 6.4,   0.0);
+    addN('g_e_n_out', 59.0, 0, -38.0);
+    addN('g_e_s_out', 59.0, 0,  38.0);
+    addE('g_pyr_e', 'e_spine', 'ramp');
+    addE('e_spine', 'g_e_mid', 'ramp');
+    addE('g_e_mid', 'e_bowl_n', 'ramp');
+    addE('g_e_mid', 'e_bowl_s', 'ramp');
+    addE('e_bowl_n', 'e_balc', 'ramp');
+    addE('e_bowl_s', 'e_balc', 'ramp');
+    addE('e_bowl_n', 'g_e_n_out', 'ramp');
+    addE('e_bowl_s', 'g_e_s_out', 'ramp');
+    addE('g_e_n_out', 'g_ne_in', 'walk');
+    addE('g_e_s_out', 'g_se_in', 'walk');
+
+    addN('s_spine', 0, 2.2, 30.0);
+    addN('s_deck_w', -15.0, 4.4, 60.0);
+    addN('s_deck_c',   0.0, 4.4, 60.0);
+    addN('s_deck_e',  15.0, 4.4, 60.0);
+    addN('g_s_w_out', -40.0, 0, 60.0);
+    addN('g_s_e_out',  40.0, 0, 60.0);
+    addE('g_spawn', 's_spine', 'ramp');
+    addE('s_spine', 'g_s_mid', 'ramp');
+    addE('g_s_mid', 's_deck_w', 'ramp');
+    addE('g_s_mid', 's_deck_e', 'ramp');
+    addE('s_deck_w', 's_deck_c', 'walk');
+    addE('s_deck_c', 's_deck_e', 'walk');
+    addE('s_deck_w', 'g_s_w_out', 'ramp');
+    addE('s_deck_e', 'g_s_e_out', 'ramp');
+    addE('g_s_w_out', 'g_sw_in', 'walk');
+    addE('g_s_e_out', 'g_se_in', 'walk');
+
+    addN('c_nw', -62.0, 3.2, -62.0);
+    addN('c_ne',  62.0, 3.2, -62.0);
+    addN('c_sw', -62.0, 3.2,  62.0);
+    addN('c_se',  62.0, 3.2,  62.0);
+    addE('g_hp_w_out', 'c_nw', 'ramp'); addE('g_w_n_out', 'c_nw', 'ramp');
+    addE('g_hp_e_out', 'c_ne', 'ramp'); addE('g_e_n_out', 'c_ne', 'ramp');
+    addE('g_s_w_out',  'c_sw', 'ramp'); addE('g_w_s_out', 'c_sw', 'ramp');
+    addE('g_s_e_out',  'c_se', 'ramp'); addE('g_e_s_out', 'c_se', 'ramp');
+
+    // ── 8. Power-Up Spawns & Bright Sunny Daylight Look ──
+    for (const [x, y, z] of [
+      [0, 3.2, -4.0], [0, 5.2, -62.0], [0, 0, -43.0],
+      [-61.0, 5.6, 0], [61.0, 6.4, 0], [0, 4.4, 60.0],
+      [-62.0, 3.2, -62.0], [62.0, 3.2, -62.0],
+      [-62.0, 3.2,  62.0], [62.0, 3.2,  62.0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0xbfe4ff, hemiGround: 0xd9cbb8, hemi: 1.05,
+      sun: 0xfff6dc, sunI: 1.55,
+      bounce: 0x9fd0ff, bounceI: 0.45,
+      fog: 0xbfe2ff, bg: 0x7ec0f8, fogDensity: 0.0045,
+      sky: 0xffffff, skyTex, lantern: 0xfff8e0, wall: 0xfff4cc, exposure: 1.08,
+    });
+  }
+
       loadMap(id, seed = 1) {
-        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage'];
+        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage' };
+        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -6319,6 +6665,10 @@ _buildParkingGarage() {
         }
         if (nextId === 'garage') {
           this._buildParkingGarage();
+          return true;
+        }
+        if (nextId === 'skatepark') {
+          this._buildSuperSkatePark();
           return true;
         }
         return true;
@@ -8389,7 +8739,7 @@ _buildParkingGarage() {
         this.edgePenalties = new Map();
         this._buildGroundNavGrid();
         if (mode === 'castle') this._buildParkourGraph();
-        else if (mode === 'cathedral' || mode === 'hollow' || mode === 'backrooms' || mode === 'garage') { this._buildCityParkour(); this._buildAutoParkour(); this._dockDeclaredNodes(); this._stitchVerticalLinks(); this._stitchWideLinks(); }
+        else if (mode === 'cathedral' || mode === 'hollow' || mode === 'backrooms' || mode === 'garage' || mode === 'skatepark') { this._buildCityParkour(); this._buildAutoParkour(); this._dockDeclaredNodes(); this._stitchVerticalLinks(); this._stitchWideLinks(); }
         else this._buildAutoParkour();
         this._stitchAutoDrops();
       }
