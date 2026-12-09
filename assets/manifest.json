@@ -121,6 +121,11 @@
       "file": "nextbot_hulk_hogan.webp"
     },
     {
+      "id": "nextbot_jacked_up_truck.webp",
+      "name": "Nextbot Jacked Up Truck",
+      "file": "nextbot_jacked_up_truck.webp"
+    },
+    {
       "id": "nextbot_jersey52.png",
       "name": "Nextbot Jersey52",
       "file": "nextbot_jersey52.png"
@@ -476,6 +481,11 @@
       "id": "nextbot_hulk_hogan.mp3",
       "name": "Nextbot Hulk Hogan",
       "file": "nextbot_hulk_hogan.mp3"
+    },
+    {
+      "id": "nextbot_jacked_up_truck.mp3",
+      "name": "Nextbot Jacked Up Truck",
+      "file": "nextbot_jacked_up_truck.mp3"
     },
     {
       "id": "nextbot_jersey52.mp3",
