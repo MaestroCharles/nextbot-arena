@@ -5807,13 +5807,13 @@ _buildBackrooms() {
     // ── 1. Central Pillar Atrium (Classic Level 0 Column Grid around Spawn (0, 10)) ──
     for (const px of [-10.0, 10.0]) {
       for (const pz of [-8.0, 8.0]) {
-        this._addBox(px, 0, pz, 2.4, 5.8, 2.4, pillarMat, true, true);
+        this._addBox(px, 0, pz, 2.4, 10.8, 2.4, pillarMat, true, true);
       }
     }
-    span(-19.0, -18.0, 0, 5.4, -14.0, -4.0, wallMat);
-    span(-19.0, -18.0, 0, 5.4,   4.0, 14.0, wallMat);
-    span( 18.0,  19.0, 0, 5.4, -14.0, -4.0, wallMat);
-    span( 18.0,  19.0, 0, 5.4,   4.0, 14.0, wallMat);
+    span(-19.0, -18.0, 0, 10.8, -14.0, -4.0, wallMat);
+    span(-19.0, -18.0, 0, 10.8,   4.0, 14.0, wallMat);
+    span( 18.0,  19.0, 0, 10.8, -14.0, -4.0, wallMat);
+    span( 18.0,  19.0, 0, 10.8,   4.0, 14.0, wallMat);
 
     // ── 2. Continuous U-Shaped Upper Mezzanine & Overlook Galleries (top y = 3.2m) ──
     span(-26.0, 26.0, 2.75, 3.2, -36.0, -22.0, deckMat);
@@ -5859,39 +5859,42 @@ _buildBackrooms() {
     this._addWedgeRamp(26.0, 32.0, 26.0, 38.0, 0, 3.2, '-z', deckMat);
 
     // ── 3. Outer Backrooms Looping Partition Halls (Zero Dead-Ends, Corners ±44 Clear) ──
-    span(-42.0, -36.0, 0, 5.4, -12.0, -11.0, wallMat);
-    span(-42.0, -36.0, 0, 5.4,   4.0,   5.0, wallMat);
-    span( 36.0,  42.0, 0, 5.4, -12.0, -11.0, wallMat);
-    span( 36.0,  42.0, 0, 5.4,   4.0,   5.0, wallMat);
-    span(-16.0,  -6.0, 0, 5.4,  25.0,  26.0, wallMat);
-    span(  6.0,  16.0, 0, 5.4,  25.0,  26.0, wallMat);
-    span( -8.0,   8.0, 0, 5.4,  35.0,  36.0, wallMat);
-    span(-16.0,  -6.0, 0, 5.4, -43.0, -42.0, wallMat);
-    span(  6.0,  16.0, 0, 5.4, -43.0, -42.0, wallMat);
+    span(-42.0, -36.0, 0, 10.8, -12.0, -11.0, wallMat);
+    span(-42.0, -36.0, 0, 10.8,   4.0,   5.0, wallMat);
+    span( 36.0,  42.0, 0, 10.8, -12.0, -11.0, wallMat);
+    span( 36.0,  42.0, 0, 10.8,   4.0,   5.0, wallMat);
+    span(-16.0,  -6.0, 0, 10.8,  25.0,  26.0, wallMat);
+    span(  6.0,  16.0, 0, 10.8,  25.0,  26.0, wallMat);
+    span( -8.0,   8.0, 0, 10.8,  35.0,  36.0, wallMat);
+    span(-16.0,  -6.0, 0, 10.8, -43.0, -42.0, wallMat);
+    span(  6.0,  16.0, 0, 10.8, -43.0, -42.0, wallMat);
 
     // Vaultable office-partition utility cover blocks (h = 1.15m)
     this._addBox(0, 0,   -14.0, 4.6, 1.15, 1.4, trimMat, true, true);
     this._addBox(0, 3.2, -29.0, 4.8, 1.15, 1.4, trimMat, true, true);
 
-    // ── 4. Suspended Fluorescent Ceiling Grid & Flickering Light Troffers (non-colliding, y = 6.3m) ──
+    // ── 4. Suspended Fluorescent Ceiling Grid & Flickering Light Troffers (non-colliding, y = 12.3m) ──
+    // Raised with the doubled interior walls (10.8m): the grid, troffers,
+    // halos and pooled light height all sit well above the wall tops and
+    // clear of a running player's head, mezzanine included.
     for (const gz of [-30, -10, 10, 30]) {
-      this._addBox(0, 6.45, gz, 94.0, 0.35, 1.2, ceilMat, false, false);
+      this._addBox(0, 12.45, gz, 94.0, 0.35, 1.2, ceilMat, false, false);
     }
     for (const gx of [-30, -10, 10, 30]) {
-      this._addBox(gx, 6.45, 0, 1.2, 0.35, 94.0, ceilMat, false, false);
+      this._addBox(gx, 12.45, 0, 1.2, 0.35, 94.0, ceilMat, false, false);
     }
 
     let fIdx = 0;
     for (const fx of [-28, 0, 28]) {
       for (const fz of [-28, 0, 28]) {
-        this._addBox(fx, 6.22, fz, 3.8, 0.22, 1.6, fluorMat, false, false);
+        this._addBox(fx, 12.22, fz, 3.8, 0.22, 1.6, fluorMat, false, false);
         const sp = new THREE.Sprite(haloMat);
-        sp.position.set(fx, 6.0, fz);
+        sp.position.set(fx, 12.0, fz);
         sp.scale.set(7.5, 7.5, 1);
         this.scene.add(sp);
         this._spawned.push(sp);
         this.wallLanterns.push({
-          lightPos: new THREE.Vector3(fx, 5.4, fz),
+          lightPos: new THREE.Vector3(fx, 11.4, fz),
           halo: sp,
           phase: fIdx * 2.1,
           speed: fIdx % 4 === 0 ? 7.8 : 2.1,
@@ -7764,6 +7767,11 @@ _buildParkingGarage() {
         // Chase-music playback rate: 2.0 while the active chase bot is golden.
         this.chaseRate = 1;
 
+        // Real shotgun blast sample (assets/audio/sfx_shotgun_blast.mp3),
+        // fetched + decoded lazily once the audio context exists.
+        this.shotgunBuffer = null;
+        this._shotgunLoading = false;
+
         // Built-in procedural looping chase anthem scheduler (fallback until MP3 loaded)
         this.fallbackTimer = 0;
         this.fallbackStep = 0;
@@ -7793,6 +7801,7 @@ _buildParkingGarage() {
             this.ctx.resume();
           }
           this.unlocked = true;
+          this._loadShotgunSample();
           if (this.isPlayingMusic && this.hasCustomTrack && !this.customSource) {
             this._startCustomSource(this.syncTime || 0);
           }
@@ -8080,13 +8089,34 @@ _buildParkingGarage() {
         src.stop(now + 0.24);
       }
 
-      // Procedural shotgun blast: LOUD layered blast, no audio file.
-      // Transient snap + broadband noise body + sub thump, summed through
-      // a dedicated bus (gain -> soft-clip waveshaper -> limiter-style
-      // compressor -> destination) so the summed peak sits near full
-      // scale (~0.95) instead of clipping into mush. Deliberately the
-      // loudest SFX in the game: roughly 2-3x the perceived level of the
-      // original modest crack (0.5) + thump (0.42).
+      // Fetch + decode the real shotgun blast sample. Kicked off at first
+      // unlock so it is ready long before the first pickup. Any failure is
+      // silent: playShotgunBlast simply keeps using the synthesized blast.
+      _loadShotgunSample() {
+        if (this.shotgunBuffer || this._shotgunLoading || !this.ctx) return;
+        this._shotgunLoading = true;
+        (async () => {
+          try {
+            const res = await fetch('assets/audio/sfx_shotgun_blast.mp3');
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            this.shotgunBuffer = await this.decodeBlob(await res.blob());
+          } catch (_) {
+            // Sample unavailable — the synthesized blast remains the fallback.
+          } finally {
+            this._shotgunLoading = false;
+          }
+        })();
+      }
+
+      // Shotgun blast: the real sampled recording once it has decoded,
+      // played at unity gain into the same dedicated bus (gain ->
+      // soft-clip waveshaper -> limiter-style compressor -> destination)
+      // so it stays the loudest SFX in the game. Until the sample is
+      // ready — or if it failed to load — the procedural blast stands
+      // in: transient snap + broadband noise body + sub thump through
+      // the same bus, summed peak near full scale (~0.95) instead of
+      // clipping into mush, roughly 2-3x the perceived level of the
+      // original modest crack (0.5) + thump (0.42). A shot is never silent.
       playShotgunBlast() {
         if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
@@ -8111,6 +8141,22 @@ _buildParkingGarage() {
         shaper.connect(limiter);
         limiter.connect(this.ctx.destination);
 
+        // Sampled blast: the decoded recording IS the blast — unity gain
+        // into the bus input, so the bus saturation + limiter keep it
+        // loud and controlled without re-voicing the sample.
+        this._loadShotgunSample();
+        if (this.shotgunBuffer) {
+          const sample = this.ctx.createBufferSource();
+          sample.buffer = this.shotgunBuffer;
+          const sampleGain = this.ctx.createGain();
+          sampleGain.gain.value = 1.0;
+          sample.connect(sampleGain);
+          sampleGain.connect(bus);
+          sample.start(now);
+          return;
+        }
+
+        // Fallback synthesized blast (sample not decoded yet / failed):
         // 1) Transient snap: very short high-passed noise click at t=0
         const click = this.ctx.createBufferSource();
         click.buffer = this._noiseBuffer();
@@ -9867,9 +9913,16 @@ _buildParkingGarage() {
         return Math.round(p.x / 2) + ',' + Math.round(p.y) + ',' + Math.round(p.z / 2);
       }
 
-      _launchBallisticJump(targetPos) {
-        const fail = this._jumpFails.get(this._jumpKey(targetPos));
-        if (fail && fail.count >= 2 && fail.t > 0) return false;
+      _launchBallisticJump(targetPos, opts = null) {
+        // Chase hops (opts.chase) target the player's ephemeral position,
+        // not a landing surface: the failed-jump ledger must not tax them
+        // (landing back on the ground short of a mid-air target is the
+        // expected outcome, not a failed jump-up).
+        const isChaseHop = !!(opts && opts.chase);
+        if (!isChaseHop) {
+          const fail = this._jumpFails.get(this._jumpKey(targetPos));
+          if (fail && fail.count >= 2 && fail.t > 0) return false;
+        }
         const traj = this._solveJumpTrajectory(targetPos);
         const dx = targetPos.x - this.position.x;
         const dz = targetPos.z - this.position.z;
@@ -9902,6 +9955,9 @@ _buildParkingGarage() {
           latOffset: traj.latOffset,
           px: traj.px,
           pz: traj.pz,
+          fx: traj.fx,
+          fz: traj.fz,
+          chase: isChaseHop,
         };
         this.particles.spawn(this.position, 5, 0.4, 0.85, this.isGolden ? GOLDEN_COLOR : 0xef4444);
         return true;
@@ -10005,7 +10061,7 @@ _buildParkingGarage() {
         // force a repath so the bot takes the long way around.
         if (this.grounded && this.activeJump && this.activeJump.tElapsed > 0.05) {
           const aj = this.activeJump;
-          if (aj.target.y > aj.start.y + 0.4) {
+          if (aj.target.y > aj.start.y + 0.4 && !aj.chase) {
             // Success requires actually reaching the target's LEVEL: a bot
             // that lands at the target's footprint but far below it (e.g.
             // hopping against the wall under a gallery) has failed, and
@@ -10084,6 +10140,13 @@ _buildParkingGarage() {
         let steerZ = playerPos.z;
         let edgeType = 'walk';
         let beamPrevPos = null;
+        // True while the steer target is the player himself (direct chase /
+        // dive / no path) rather than a nav-graph waypoint with a landing
+        // surface. Jumps launched at the player are chase hops: they must
+        // preserve forward momentum instead of flying a timed arc to the
+        // player's snapshot position (see the chase branch in the mid-air
+        // guidance below).
+        let steerIsPlayer = true;
 
         if (useDirect) {
           const leadTime =
@@ -10126,6 +10189,7 @@ _buildParkingGarage() {
             steerY = wp.node.pos.y;
             steerZ = wp.node.pos.z;
             edgeType = wp.edgeType;
+            steerIsPlayer = false;
             if (edgeType === 'beam' && this.pathIndex > 0) {
               beamPrevPos = this.path[this.pathIndex - 1].node.pos;
             }
@@ -10179,7 +10243,7 @@ _buildParkingGarage() {
         // Edge-timed ballistic jump, proactive drop-hop, or reactive obstacle vault
         if (this.grounded && this.jumpCooldown <= 0) {
           if (this._shouldTriggerJump(steerX, steerY, steerZ, wishX, wishZ, hDist, edgeType)) {
-            this._launchBallisticJump({ x: steerX, y: steerY, z: steerZ });
+            this._launchBallisticJump({ x: steerX, y: steerY, z: steerZ }, steerIsPlayer ? { chase: true } : null);
           } else if (steerEdgeType === 'drop' && this.position.y - steerY > 1.0) {
             const aheadY = this.physics.getGroundHeightBelow(
               this.position.x + wishX * 0.72,
@@ -10211,7 +10275,44 @@ _buildParkingGarage() {
           const jz = aj.target.z - this.position.z;
           const jd = Math.hypot(jx, jz);
 
-          if (jd < 0.42 && this.position.y >= aj.target.y - 0.15) {
+          if (aj.chase) {
+            // Chase hop: the launch target was the player's position at
+            // takeoff — a point in mid-air, not a landing. The timed-arc
+            // guidance below must NOT run here: it brakes the bot down to
+            // the slow lob schedule for that near snapshot point (and
+            // steers it backward once it outruns the schedule), so a bot
+            // that mirrored a player's jump hung nearly stationary until
+            // it landed and the player kited it forever on flat ground.
+            // Instead the jump is purely vertical: keep the horizontal
+            // chase velocity for the whole arc, steering only toward the
+            // target while it is still ahead — never brake, never reverse.
+            // Landing is seamless: the grounded steering lerp resumes
+            // from this same velocity.
+            let dirX = aj.fx;
+            let dirZ = aj.fz;
+            if (Math.hypot(dirX, dirZ) < 0.01) {
+              const curSpd = Math.hypot(this.velocity.x, this.velocity.z);
+              if (curSpd > 0.05) {
+                dirX = this.velocity.x / curSpd;
+                dirZ = this.velocity.z / curSpd;
+              }
+            }
+            if (Math.hypot(dirX, dirZ) > 0.01) {
+              // Steer toward the target only while it remains ahead of
+              // the bot; once passed, hold the launch heading.
+              if (jd > 0.25 && jx * dirX + jz * dirZ > 0) {
+                dirX = jx / jd;
+                dirZ = jz / jd;
+              }
+              const cruise = Math.min(
+                16.5,
+                Math.max(aj.hSpeed || 0, this.getEffectiveSpeed())
+              );
+              const airRate = 1 - Math.exp(-14.0 * dt);
+              this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, dirX * cruise, airRate);
+              this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, dirZ * cruise, airRate);
+            }
+          } else if (jd < 0.42 && this.position.y >= aj.target.y - 0.15) {
             // Safely over the landing footprint: settle cleanly onto the pedestal
             const damp = Math.max(0, 1 - dt * 10.0);
             this.velocity.x *= damp;
@@ -10303,7 +10404,7 @@ _buildParkingGarage() {
             } else {
               // Tier 3: jump cleanly toward the next waypoint or dive toward player
               const target = this.pathIndex < this.path.length ? this.path[this.pathIndex].node.pos : playerPos;
-              this._launchBallisticJump(target);
+              this._launchBallisticJump(target, target === playerPos ? { chase: true } : null);
               this._recomputePath(playerPos);
               this.stuckLevel = 0;
             }
