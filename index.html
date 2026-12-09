@@ -1068,6 +1068,38 @@
       color: #f59e0b;
     }
 
+    /* Shotgun Crosshair (center-screen, shown only while the shotgun is held) */
+    #crosshair {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 22px;
+      height: 22px;
+      transform: translate(-50%, -50%);
+      z-index: 26;
+      pointer-events: none;
+      border: 2px solid rgba(245, 158, 11, 0.9);
+      border-radius: 50%;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.65), inset 0 0 6px rgba(0, 0, 0, 0.65);
+      display: none;
+    }
+
+    #crosshair.held {
+      display: block;
+    }
+
+    #crosshair::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #f59e0b;
+      transform: translate(-50%, -50%);
+    }
+
     body.is-mobile #shotgun-hud {
       bottom: auto;
       top: 64px;
@@ -1559,6 +1591,7 @@
     body.in-main-menu #countdown-badge,
     body.in-main-menu #dash-hud,
     body.in-main-menu #shotgun-hud,
+    body.in-main-menu #crosshair,
     body.in-main-menu #hud-bottom,
     body.in-main-menu #mobile-controls {
       opacity: 0 !important;
@@ -2096,6 +2129,9 @@
   <div id="shotgun-hud">
     <span><span class="dash-key">[Q]</span> SHOTGUN &mdash; 1 SHELL</span>
   </div>
+
+  <!-- Shotgun Crosshair (visible only while held) -->
+  <div id="crosshair"></div>
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
   <div class="hud-bottom" id="hud-bottom">
@@ -2797,10 +2833,36 @@
         this.leftLeg = buildLeg(-1);
         this.rightLeg = buildLeg(1);
 
+        // Shotgun prop: built like the world pickup (receiver, barrel, pump,
+        // stock), parented to the chest so it tracks the torso. Only visible
+        // while the shotgun-hold pose is blended in (see update()).
+        const gunMetalMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.35, metalness: 0.85 });
+        this.gunProp = new THREE.Group();
+        {
+          const receiver = castRec(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.42), gunMetalMat));
+          this.gunProp.add(receiver);
+          const barrelGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.55, 10);
+          barrelGeo.rotateX(Math.PI / 2);
+          const barrel = castRec(new THREE.Mesh(barrelGeo, gunMetalMat));
+          barrel.position.set(0, 0.045, 0.38);
+          this.gunProp.add(barrel);
+          const pump = castRec(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.18), leatherMat));
+          pump.position.set(0, -0.05, 0.26);
+          this.gunProp.add(pump);
+          const stock = castRec(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.3), leatherMat));
+          stock.position.set(0, -0.03, -0.32);
+          stock.rotation.x = 0.16;
+          this.gunProp.add(stock);
+        }
+        this.gunProp.position.set(0.03, 0.14, 0.3);
+        this.gunProp.visible = false;
+        this.chest.add(this.gunProp);
+
         // Animation state
         this.gaitPhase = 0;
         this.danceTime = 0;
         this.danceBlend = 0;
+        this.holdBlend = 0;
         this.idleTime = 0;
         this.landImpulse = 0;
         this.bankAngle = 0;
@@ -2814,11 +2876,12 @@
         this.landImpulse = Math.min(1.0, Math.abs(impactSpeed) / 14.0);
       }
 
-      update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel, dancing }) {
+      update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel, dancing, holdingShotgun }) {
         let footstepTriggered = false;
         this.idleTime += dt;
         if (dancing) this.danceTime += dt;
         this.danceBlend = THREE.MathUtils.lerp(this.danceBlend, dancing ? 1 : 0, Math.min(1, dt * 9));
+        this.holdBlend = THREE.MathUtils.lerp(this.holdBlend, holdingShotgun ? 1 : 0, Math.min(1, dt * 10));
 
         this.airBlend = THREE.MathUtils.lerp(this.airBlend, grounded ? 0 : 1, Math.min(1, dt * 14));
         const speedNorm = Math.min(1, horizSpeed / Math.max(0.1, CONFIG.walkSpeed));
@@ -2924,6 +2987,21 @@
         this.rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(rShoulderX, airRShoulder, ab);
         this.leftArm.forearm.rotation.x = THREE.MathUtils.lerp(lElbowX, -0.75, ab);
         this.rightArm.forearm.rotation.x = THREE.MathUtils.lerp(rElbowX, -0.65, ab);
+
+        // Shotgun hold: both arms forward on the gun (support hand out on the
+        // pump, trigger hand back at the grip), blended over the locomotion
+        // pose. Applied BEFORE the dance block, so the emote overrides it
+        // while E is held and the hold pose returns when E is released.
+        if (this.gunProp) this.gunProp.visible = this.holdBlend > 0.02;
+        if (this.holdBlend > 0.002) {
+          const hb = this.holdBlend;
+          this.leftArm.shoulder.rotation.x = THREE.MathUtils.lerp(this.leftArm.shoulder.rotation.x, -1.32, hb);
+          this.leftArm.shoulder.rotation.z = THREE.MathUtils.lerp(this.leftArm.shoulder.rotation.z, 0.34, hb);
+          this.leftArm.forearm.rotation.x = THREE.MathUtils.lerp(this.leftArm.forearm.rotation.x, -0.3, hb);
+          this.rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(this.rightArm.shoulder.rotation.x, -1.08, hb);
+          this.rightArm.shoulder.rotation.z = THREE.MathUtils.lerp(this.rightArm.shoulder.rotation.z, -0.22, hb);
+          this.rightArm.forearm.rotation.x = THREE.MathUtils.lerp(this.rightArm.forearm.rotation.x, -0.42, hb);
+        }
 
         // Dance emote (hold E): blended over the locomotion pose, so it works
         // standing still or mid-stride. Two moves crossfade on a ~4.8s cycle:
@@ -6203,11 +6281,13 @@ _buildHollowLane() {
         this.dirty = true;
       }
 
-      flash(camera) {
-        const dir = new THREE.Vector3();
-        camera.getWorldDirection(dir);
-        this.flashSprite.position.copy(camera.position).addScaledVector(dir, 1.05);
-        this.flashSprite.position.y -= 0.08;
+      flash(camera, origin = null, dir = null) {
+        const d = new THREE.Vector3();
+        if (dir) d.copy(dir);
+        else camera.getWorldDirection(d);
+        const o = origin || camera.position;
+        this.flashSprite.position.copy(o).addScaledVector(d, 0.75);
+        this.flashSprite.position.y -= 0.04;
         this.flashLight.position.copy(this.flashSprite.position);
         this.flashT = 0.07;
         this.flashSprite.visible = true;
@@ -6538,6 +6618,9 @@ _buildHollowLane() {
         // Optional interceptor for the Evade key/button (e.g. shotgun while
         // held). Return true to consume the press instead of dashing.
         this.onEvadeOverride = null;
+        // Set by the game shell while the local player holds the shotgun;
+        // forwarded to the rig so the character visibly holds the gun.
+        this.holdingShotgun = false;
 
         // Footstep stride accumulator (distance-based, grounded only)
         this.onFootstep = null;
@@ -6961,6 +7044,7 @@ _buildHollowLane() {
           sprinting,
           angularVel,
           dancing: Boolean(this.keys.KeyE) || Boolean(this.mobileInput.dancing),
+          holdingShotgun: Boolean(this.holdingShotgun),
         });
         if (footstep && horizSpeed > 3.2) {
           this.particles.spawn(
@@ -10445,50 +10529,67 @@ _buildHollowLane() {
       return used;
     };
 
-    const SG_RANGE = 55;
-    const _sgRay = new THREE.Ray();
+    const SG_RANGE = 10;
     const _sgCenter = new THREE.Vector3();
+    const _sgDelta = new THREE.Vector3();
+    const _sgOrigin = new THREE.Vector3();
+    const _sgDir = new THREE.Vector3();
+    // Hitscan anchored at the PLAYER's chest, along the camera's facing with
+    // the pitch damped to 30% so the shot travels at bot height. The original
+    // build ray-cast from the camera through the head pivot: that line only
+    // passes near a bot's chest point (position + 0.95, test radius 0.95) in a
+    // narrow band around the pivot — at the default camera pitch it shot
+    // under a dead-center bot beyond ~5m (and the ground slab capped the ray
+    // ~12m from the camera), and at steep pitches it missed even point-blank.
+    // Only bots are ever tested here: player rigs are not targets, and since
+    // players are not physics boxes they can never occlude/absorb the shot.
     const shotgunRayHitBot = (origin, dir) => {
-      // Nearest wall hit (slab test over physics boxes; ramps not tested)
-      let wallDist = SG_RANGE;
-      for (const b of physics.boxes) {
-        let tmin = 0;
-        let tmax = wallDist;
-        let miss = false;
-        const axes = [
-          [origin.x, dir.x, b.minX, b.maxX],
-          [origin.y, dir.y, b.minY, b.maxY],
-          [origin.z, dir.z, b.minZ, b.maxZ],
-        ];
-        for (const [o, d, mn, mx] of axes) {
-          if (Math.abs(d) < 1e-8) {
-            if (o < mn || o > mx) { miss = true; break; }
-          } else {
-            let t1 = (mn - o) / d;
-            let t2 = (mx - o) / d;
-            if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-            tmin = Math.max(tmin, t1);
-            tmax = Math.min(tmax, t2);
-            if (tmin > tmax) { miss = true; break; }
-          }
-        }
-        if (!miss && tmin < wallDist) wallDist = tmin;
-      }
-      _sgRay.set(origin, dir);
       let bestIdx = -1;
-      let bestT = wallDist;
+      let bestT = SG_RANGE;
       const bots = [chaser, ...secondaryChasers];
       for (let i = 0; i < bots.length; i++) {
         const bot = bots[i];
         if (!bot || bot._dead) continue;
         _sgCenter.copy(bot.position);
         _sgCenter.y += 0.95;
-        const t = (_sgCenter.x - origin.x) * dir.x + (_sgCenter.y - origin.y) * dir.y + (_sgCenter.z - origin.z) * dir.z;
+        _sgDelta.subVectors(_sgCenter, origin);
+        const t = _sgDelta.dot(dir);
         if (t < 0 || t > bestT) continue;
-        if (_sgRay.distanceSqToPoint(_sgCenter) < 0.95 * 0.95) {
-          bestT = t;
-          bestIdx = i;
+        const perpSq = Math.max(0, _sgDelta.lengthSq() - t * t);
+        const radius = 0.95 + t * 0.05; // slight shotgun spread with distance
+        if (perpSq >= radius * radius) continue;
+        // Occlusion (slab test over physics boxes; ramps not tested). Only
+        // boxes rising meaningfully above the bot's own footing count as
+        // cover, so the ground slab / low trim can never hide a bot, while a
+        // real wall the bot stands behind still blocks the shot.
+        let wallDist = SG_RANGE;
+        for (const b of physics.boxes) {
+          if (b.maxY <= bot.position.y + 0.4) continue;
+          let tmin = 0;
+          let tmax = wallDist;
+          let miss = false;
+          const axes = [
+            [origin.x, dir.x, b.minX, b.maxX],
+            [origin.y, dir.y, b.minY, b.maxY],
+            [origin.z, dir.z, b.minZ, b.maxZ],
+          ];
+          for (const [o, d, mn, mx] of axes) {
+            if (Math.abs(d) < 1e-8) {
+              if (o < mn || o > mx) { miss = true; break; }
+            } else {
+              let t1 = (mn - o) / d;
+              let t2 = (mx - o) / d;
+              if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+              tmin = Math.max(tmin, t1);
+              tmax = Math.min(tmax, t2);
+              if (tmin > tmax) { miss = true; break; }
+            }
+          }
+          if (!miss && tmin < wallDist) wallDist = tmin;
         }
+        if (t > wallDist) continue;
+        bestT = t;
+        bestIdx = i;
       }
       return bestIdx;
     };
@@ -10496,10 +10597,13 @@ _buildHollowLane() {
     const fireShotgun = () => {
       chaseAudio.playShotgunBlast();
       cameraRig.triggerShake(0.32);
-      shotgun.flash(camera);
-      const dir = new THREE.Vector3();
-      camera.getWorldDirection(dir);
-      const hitIdx = shotgunRayHitBot(camera.position, dir);
+      camera.getWorldDirection(_sgDir);
+      _sgDir.y *= 0.3; // damped pitch: the shot stays at bot height
+      _sgDir.normalize();
+      _sgOrigin.copy(controller.position);
+      _sgOrigin.y += 1.3; // player chest
+      shotgun.flash(camera, _sgOrigin, _sgDir);
+      const hitIdx = shotgunRayHitBot(_sgOrigin, _sgDir);
       if (NET.mode === 'guest') {
         // Host stays authoritative: it validates the claim & executes the kill
         safeSend(NET.hostConn, { t: 'sgfire', bot: hitIdx });
@@ -10521,9 +10625,12 @@ _buildHollowLane() {
     };
 
     const shotgunHudEl = document.getElementById('shotgun-hud');
+    const crosshairEl = document.getElementById('crosshair');
     let lastShotgunHeld = null;
     const updateShotgunHud = () => {
       const heldNow = shotgun.held;
+      controller.holdingShotgun = heldNow;
+      if (crosshairEl) crosshairEl.classList.toggle('held', heldNow && !NET.spectating && !inMainMenu);
       if (heldNow === lastShotgunHeld) return;
       lastShotgunHeld = heldNow;
       if (shotgunHudEl) shotgunHudEl.classList.toggle('held', heldNow);
@@ -12562,7 +12669,8 @@ _buildHollowLane() {
         if (r && p.alive) r.applyState(p.state);
       } else if (msg.t === 'sgfire') {
         // Guest fired its shotgun: host validates the holder & the claimed
-        // hit (bot index + generous range sanity), then executes the kill.
+        // hit (bot index only — players are never valid targets — plus a
+        // 15m range sanity: 10m weapon range + stream lag), then executes.
         const p = NET.players.get(id);
         if (!p || !p.alive || !shotgun.heldBy.has(id)) return;
         shotgun.heldBy.delete(id);
@@ -12572,7 +12680,7 @@ _buildHollowLane() {
           const dx = p.state.x - bot.position.x;
           const dy = p.state.y - bot.position.y;
           const dz = p.state.z - bot.position.z;
-          if (dx * dx + dy * dy + dz * dz <= 80 * 80) {
+          if (dx * dx + dy * dy + dz * dz <= 15 * 15) {
             applyBotKillByIndex(msg.bot | 0, true);
             showBanner('A Nextbot was destroyed', 2000, true);
           }
