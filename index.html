@@ -2064,6 +2064,8 @@
       <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
       <button class="map-btn" type="button" data-map="cathedral" aria-pressed="false">Shattered Cathedral</button>
       <button class="map-btn" type="button" data-map="hollow" aria-pressed="false">Hollow Lane</button>
+      <button class="map-btn" type="button" data-map="backrooms" aria-pressed="false">The Backrooms</button>
+      <button class="map-btn" type="button" data-map="garage" aria-pressed="false">Parking Garage</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
@@ -2266,7 +2268,7 @@
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
 
-    const MAP_IDS = ['castle', 'cathedral', 'hollow'];
+    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -5616,12 +5618,591 @@ _buildHollowLane() {
   powerup(28.0, 0, 27.0);      // East Cross-Street
 }
 
+_buildBackrooms() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Level 0 Backrooms Textures (MeshStandardMaterial, no vertexColors) ──
+    const makeTex = (w, h, rx, ry, drawFn) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const carpetTex = ProceduralTextures.createBackroomsCarpet(512);
+    carpetTex.wrapS = carpetTex.wrapT = THREE.RepeatWrapping;
+    carpetTex.repeat.set(22, 22);
+    this._themeTex.push(carpetTex);
+
+    const deckCarpetTex = ProceduralTextures.createBackroomsCarpet(512);
+    deckCarpetTex.wrapS = deckCarpetTex.wrapT = THREE.RepeatWrapping;
+    deckCarpetTex.repeat.set(8, 4);
+    this._themeTex.push(deckCarpetTex);
+
+    const wallTex = makeTex(512, 512, 6, 1, (g, w, h) => {
+      g.fillStyle = '#cab768';
+      g.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 32) {
+        g.fillStyle = x % 64 === 0 ? 'rgba(155,134,54,0.28)' : 'rgba(235,222,148,0.16)';
+        g.fillRect(x, 0, 12, h);
+        g.fillStyle = 'rgba(130,112,46,0.22)';
+        for (let y = 16; y < h - 48; y += 48) {
+          g.beginPath();
+          g.moveTo(x + 16, y); g.lineTo(x + 22, y + 10);
+          g.lineTo(x + 16, y + 20); g.lineTo(x + 10, y + 10);
+          g.closePath(); g.fill();
+        }
+      }
+      const grad = g.createLinearGradient(0, h - 130, 0, h - 28);
+      grad.addColorStop(0, 'rgba(72,60,24,0)');
+      grad.addColorStop(1, 'rgba(66,54,20,0.38)');
+      g.fillStyle = grad;
+      g.fillRect(0, h - 130, w, 102);
+      g.fillStyle = '#4a3d24';
+      g.fillRect(0, h - 28, w, 28);
+      g.fillStyle = '#332917';
+      g.fillRect(0, h - 28, w, 4);
+    });
+
+    const ceilTex = makeTex(256, 256, 4, 4, (g, w, h) => {
+      g.fillStyle = '#d4cba0';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#99906b';
+      g.lineWidth = 4;
+      g.strokeRect(2, 2, w - 4, h - 4);
+      for (let i = 0; i < 600; i++) {
+        g.fillStyle = 'rgba(90,82,52,0.25)';
+        g.fillRect((i * 43) % w, (i * 97) % h, 2, 2);
+      }
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat  = makeMat({ map: carpetTex, roughness: 0.96, metalness: 0.02 });
+    const deckMat   = makeMat({ map: deckCarpetTex, roughness: 0.94, metalness: 0.02 });
+    const wallMat   = makeMat({ map: wallTex, roughness: 0.88, metalness: 0.03 });
+    const pillarMat = makeMat({ map: wallTex, color: 0xf2e8c4, roughness: 0.88, metalness: 0.03 });
+    const ceilMat   = makeMat({ map: ceilTex, roughness: 0.92, metalness: 0.04 });
+    const trimMat   = makeMat({ color: 0x5c4d2c, roughness: 0.85, metalness: 0.06 });
+    const fluorMat  = makeMat({ color: 0xfffce3, emissive: 0xfff0a6, emissiveIntensity: 1.45, roughness: 0.2 });
+
+    const haloTex = ProceduralTextures.createSoftRadial('rgba(255,246,184,0.72)', 'rgba(255,235,140,0)', 128);
+    this._themeTex.push(haloTex);
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.58
+    });
+    this._themeMats.push(haloMat);
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    // ── 0. Damp Carpet Floor & 18m Backrooms Perimeter Walls ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, floorMat, true, false);
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, wallMat, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, wallMat, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, wallMat, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, wallMat, true, false);
+
+    // ── 1. Central Pillar Atrium (Classic Level 0 Column Grid around Spawn (0, 10)) ──
+    for (const px of [-10.0, 10.0]) {
+      for (const pz of [-8.0, 8.0]) {
+        this._addBox(px, 0, pz, 2.4, 5.8, 2.4, pillarMat, true, true);
+      }
+    }
+    span(-19.0, -18.0, 0, 5.4, -14.0, -4.0, wallMat);
+    span(-19.0, -18.0, 0, 5.4,   4.0, 14.0, wallMat);
+    span( 18.0,  19.0, 0, 5.4, -14.0, -4.0, wallMat);
+    span( 18.0,  19.0, 0, 5.4,   4.0, 14.0, wallMat);
+
+    // ── 2. Continuous U-Shaped Upper Mezzanine & Overlook Galleries (top y = 3.2m) ──
+    span(-26.0, 26.0, 2.75, 3.2, -36.0, -22.0, deckMat);
+    for (const cx of [-24.5, -12.0, 0, 12.0, 24.5]) {
+      for (const cz of [-34.5, -23.5]) {
+        this._addBox(cx, 0, cz, 1.6, 2.75, 1.6, pillarMat, true, true);
+      }
+    }
+    span(-26.0, 26.0, 3.2, 4.2, -36.0, -35.2, wallMat);
+
+    // Two wide 6m North Mezzanine Entry Ramps (0 -> 3.2m)
+    this._addWedgeRamp(-38.0, -26.0, -32.0, -26.0, 0, 3.2, '+x', deckMat);
+    this._addWedgeRamp( 26.0,  38.0, -32.0, -26.0, 0, 3.2, '-x', deckMat);
+
+    // West Elevated Gallery Bridge + Connector + SW Overlook Deck + SW Ramp
+    span(-32.0, -24.0, 2.75, 3.2, -22.0, 14.0, deckMat);
+    for (const cz of [-14.0, -4.0, 6.0]) {
+      this._addBox(-30.5, 0, cz, 1.4, 2.75, 1.4, pillarMat);
+      this._addBox(-25.5, 0, cz, 1.4, 2.75, 1.4, pillarMat);
+    }
+    span(-32.0, -26.0, 2.75, 3.2, -26.0, -22.0, deckMat);
+    this._addBox(-30.5, 0, -24.0, 1.4, 2.75, 1.4, pillarMat);
+
+    span(-36.0, -22.0, 2.75, 3.2, 14.0, 26.0, deckMat);
+    for (const cx of [-34.5, -23.5]) {
+      for (const cz of [15.5, 24.5]) this._addBox(cx, 0, cz, 1.5, 2.75, 1.5, pillarMat);
+    }
+    this._addWedgeRamp(-32.0, -26.0, 26.0, 38.0, 0, 3.2, '-z', deckMat);
+
+    // East Elevated Gallery Bridge + Connector + SE Overlook Deck + SE Ramp
+    span(24.0, 32.0, 2.75, 3.2, -22.0, 14.0, deckMat);
+    for (const cz of [-14.0, -4.0, 6.0]) {
+      this._addBox(25.5, 0, cz, 1.4, 2.75, 1.4, pillarMat);
+      this._addBox(30.5, 0, cz, 1.4, 2.75, 1.4, pillarMat);
+    }
+    span(26.0, 32.0, 2.75, 3.2, -26.0, -22.0, deckMat);
+    this._addBox(30.5, 0, -24.0, 1.4, 2.75, 1.4, pillarMat);
+
+    span(22.0, 36.0, 2.75, 3.2, 14.0, 26.0, deckMat);
+    for (const cx of [23.5, 34.5]) {
+      for (const cz of [15.5, 24.5]) this._addBox(cx, 0, cz, 1.5, 2.75, 1.5, pillarMat);
+    }
+    this._addWedgeRamp(26.0, 32.0, 26.0, 38.0, 0, 3.2, '-z', deckMat);
+
+    // ── 3. Outer Backrooms Looping Partition Halls (Zero Dead-Ends, Corners ±44 Clear) ──
+    span(-42.0, -36.0, 0, 5.4, -12.0, -11.0, wallMat);
+    span(-42.0, -36.0, 0, 5.4,   4.0,   5.0, wallMat);
+    span( 36.0,  42.0, 0, 5.4, -12.0, -11.0, wallMat);
+    span( 36.0,  42.0, 0, 5.4,   4.0,   5.0, wallMat);
+    span(-16.0,  -6.0, 0, 5.4,  25.0,  26.0, wallMat);
+    span(  6.0,  16.0, 0, 5.4,  25.0,  26.0, wallMat);
+    span( -8.0,   8.0, 0, 5.4,  35.0,  36.0, wallMat);
+    span(-16.0,  -6.0, 0, 5.4, -43.0, -42.0, wallMat);
+    span(  6.0,  16.0, 0, 5.4, -43.0, -42.0, wallMat);
+
+    // Vaultable office-partition utility cover blocks (h = 1.15m)
+    this._addBox(0, 0,   -14.0, 4.6, 1.15, 1.4, trimMat, true, true);
+    this._addBox(0, 3.2, -29.0, 4.8, 1.15, 1.4, trimMat, true, true);
+
+    // ── 4. Suspended Fluorescent Ceiling Grid & Flickering Light Troffers (non-colliding, y = 6.3m) ──
+    for (const gz of [-30, -10, 10, 30]) {
+      this._addBox(0, 6.45, gz, 94.0, 0.35, 1.2, ceilMat, false, false);
+    }
+    for (const gx of [-30, -10, 10, 30]) {
+      this._addBox(gx, 6.45, 0, 1.2, 0.35, 94.0, ceilMat, false, false);
+    }
+
+    let fIdx = 0;
+    for (const fx of [-28, 0, 28]) {
+      for (const fz of [-28, 0, 28]) {
+        this._addBox(fx, 6.22, fz, 3.8, 0.22, 1.6, fluorMat, false, false);
+        const sp = new THREE.Sprite(haloMat);
+        sp.position.set(fx, 6.0, fz);
+        sp.scale.set(7.5, 7.5, 1);
+        this.scene.add(sp);
+        this._spawned.push(sp);
+        this.wallLanterns.push({
+          lightPos: new THREE.Vector3(fx, 5.4, fz),
+          halo: sp,
+          phase: fIdx * 2.1,
+          speed: fIdx % 4 === 0 ? 7.8 : 2.1,
+        });
+        fIdx++;
+      }
+    }
+
+    // ── 5. Bot Parkour Navigation Graph (Full Upper Horseshoe Loop + 4 Ramps + Atrium Drops) ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn',  0, 0, 10, true);
+    addN('g_center', 0, 0,  0, true);
+    addN('g_nw_bot', -40.0, 0, -29.0, true);
+    addN('g_ne_bot',  40.0, 0, -29.0, true);
+    addN('g_sw_bot', -29.0, 0,  40.0, true);
+    addN('g_se_bot',  29.0, 0,  40.0, true);
+
+    addN('u_nw',    -24.0, 3.2, -29.0);
+    addN('u_nc',      0.0, 3.2, -25.0);
+    addN('u_ne',     24.0, 3.2, -29.0);
+    addN('u_w_mid', -28.0, 3.2,  -4.0);
+    addN('u_sw',    -29.0, 3.2,  20.0);
+    addN('u_e_mid',  28.0, 3.2,  -4.0);
+    addN('u_se',     29.0, 3.2,  20.0);
+
+    addE('g_nw_bot', 'u_nw', 'ramp');
+    addE('g_ne_bot', 'u_ne', 'ramp');
+    addE('g_sw_bot', 'u_sw', 'ramp');
+    addE('g_se_bot', 'u_se', 'ramp');
+
+    addE('u_nw', 'u_nc', 'walk');
+    addE('u_nc', 'u_ne', 'walk');
+    addE('u_nw', 'u_w_mid', 'walk');
+    addE('u_w_mid', 'u_sw', 'walk');
+    addE('u_ne', 'u_e_mid', 'walk');
+    addE('u_e_mid', 'u_se', 'walk');
+
+    addE('u_nc', 'g_center', 'drop');
+    addE('u_w_mid', 'g_center', 'drop');
+    addE('u_e_mid', 'g_center', 'drop');
+
+    // ── 6. Power-Up Spawns & Sickly Fluorescent Lighting ──
+    for (const [x, y, z] of [
+      [0, 0, 0], [0, 3.2, -25.0], [-28.0, 3.2, -4.0], [28.0, 3.2, -4.0],
+      [-29.0, 3.2, 20.0], [29.0, 3.2, 20.0],
+      [0, 0, 30.5], [-40.0, 0, -3.5], [40.0, 0, -3.5],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0xded396, hemiGround: 0x5c5128, hemi: 0.78,
+      sun: 0xfff0b5, sunI: 0.65,
+      bounce: 0x80723b, bounceI: 0.34,
+      fog: 0x453e20, bg: 0x332e17, fogDensity: 0.022,
+      sky: 0x59512b, lantern: 0xfff2ad, wall: 0xffe994, exposure: 0.92,
+    });
+  }
+
+_buildParkingGarage() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Concrete, Asphalt & Hazard Textures (MeshStandardMaterial, no vertexColors) ──
+    const makeTex = (w, h, rx, ry, drawFn) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const floorTex = makeTex(512, 512, 16, 16, (g, w, h) => {
+      g.fillStyle = '#3c4047';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4500; i++) {
+        const v = 50 + ((i * 37) % 28);
+        g.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+        g.fillRect((i * 73) % w, (i * 131) % h, 2, 2);
+      }
+      g.fillStyle = 'rgba(18,20,24,0.22)';
+      g.beginPath(); g.arc(140, 190, 42, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(380, 340, 32, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(22,24,28,0.55)';
+      g.lineWidth = 3;
+      g.strokeRect(1.5, 1.5, w - 3, h - 3);
+      g.fillStyle = '#d4a62a';
+      g.fillRect(24, 0, 10, h);
+      g.fillRect(w - 34, 0, 10, h);
+    });
+
+    const deckTex = makeTex(512, 512, 8, 4, (g, w, h) => {
+      g.fillStyle = '#5a6069';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 3500; i++) {
+        const v = 80 + ((i * 29) % 26);
+        g.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+        g.fillRect((i * 89) % w, (i * 157) % h, 2, 2);
+      }
+      g.strokeStyle = 'rgba(34,38,44,0.45)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(0, h * 0.5); g.lineTo(w, h * 0.5);
+      g.moveTo(w * 0.5, 0); g.lineTo(w * 0.5, h);
+      g.stroke();
+      g.fillStyle = '#e0b334';
+      g.fillRect(w * 0.25 - 4, 24, 8, 170);
+      g.fillRect(w * 0.75 - 4, 24, 8, 170);
+      g.fillStyle = 'rgba(235,238,242,0.7)';
+      g.fillRect(0, h - 22, w, 8);
+    });
+
+    const rampTex = makeTex(256, 512, 2, 4, (g, w, h) => {
+      g.fillStyle = '#4c525b';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(30,34,40,0.55)';
+      g.lineWidth = 2;
+      for (let y = 0; y < h; y += 16) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+      }
+      g.fillStyle = '#d9aa2b';
+      g.fillRect(10, 0, 12, h);
+      g.fillRect(w - 22, 0, 12, h);
+    });
+
+    const wallTex = makeTex(512, 512, 12, 3, (g, w, h) => {
+      g.fillStyle = '#686f78';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 64) {
+        g.fillStyle = y % 128 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+        g.fillRect(0, y, w, 64);
+        g.fillStyle = 'rgba(28,32,38,0.45)';
+        g.fillRect(0, y, w, 3);
+      }
+      const bandY = h - 76;
+      g.fillStyle = '#d6a424';
+      g.fillRect(0, bandY, w, 34);
+      g.fillStyle = '#1b1d21';
+      for (let x = -40; x < w + 40; x += 48) {
+        g.beginPath();
+        g.moveTo(x, bandY); g.lineTo(x + 22, bandY);
+        g.lineTo(x + 6, bandY + 34); g.lineTo(x - 16, bandY + 34);
+        g.closePath(); g.fill();
+      }
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat   = makeMat({ map: floorTex, roughness: 0.92, metalness: 0.06 });
+    const deckMat    = makeMat({ map: deckTex, roughness: 0.88, metalness: 0.06 });
+    const rampMat    = makeMat({ map: rampTex, roughness: 0.85, metalness: 0.08 });
+    const wallMat    = makeMat({ map: wallTex, roughness: 0.88, metalness: 0.05 });
+    const pillarMat  = makeMat({ color: 0x767d87, roughness: 0.85, metalness: 0.08 });
+    const hazardMat  = makeMat({ color: 0xd9a626, roughness: 0.65, metalness: 0.12 });
+    const cabinMat   = makeMat({ color: 0x161c26, roughness: 0.25, metalness: 0.55 });
+    const lampMat    = makeMat({ color: 0xeef6ff, emissive: 0xd8ecff, emissiveIntensity: 1.5, roughness: 0.2 });
+    const headMat    = makeMat({ color: 0xfff6d4, emissive: 0xffe8a3, emissiveIntensity: 1.4, roughness: 0.2 });
+    const tailMat    = makeMat({ color: 0xff2b2b, emissive: 0xd91414, emissiveIntensity: 1.3, roughness: 0.2 });
+    const carBodyMats = [0x9e2a2b, 0x2a4d7a, 0x3b414a, 0xb5bcc4, 0xc78f20].map(
+      (hex) => makeMat({ color: hex, roughness: 0.35, metalness: 0.45 })
+    );
+
+    const haloTex = ProceduralTextures.createSoftRadial('rgba(220,240,255,0.65)', 'rgba(180,215,255,0)', 128);
+    this._themeTex.push(haloTex);
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55
+    });
+    this._themeMats.push(haloMat);
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addStripLight = (cx, y, cz, alongX = true, hookLight = false, idx = 0) => {
+      const w = alongX ? 4.4 : 0.45;
+      const d = alongX ? 0.45 : 4.4;
+      this._addBox(cx, y, cz, w, 0.22, d, lampMat, false, false);
+      if (hookLight) {
+        const sp = new THREE.Sprite(haloMat);
+        sp.position.set(cx, y - 0.15, cz);
+        sp.scale.set(5.5, 5.5, 1);
+        this.scene.add(sp);
+        this._spawned.push(sp);
+        this.wallLanterns.push({
+          lightPos: new THREE.Vector3(cx, y - 0.6, cz),
+          halo: sp,
+          phase: idx * 1.37,
+          speed: 1.4 + (idx % 3) * 0.9,
+        });
+      }
+    };
+
+    // ── 0. Ground Floor & 18m Concrete Perimeter Walls ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, floorMat, true, false);
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, wallMat, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, wallMat, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, wallMat, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, wallMat, true, false);
+
+    for (const off of [-32, 0, 32]) {
+      this._addWallLantern(off, 6.2, -50.0, 0,  1);
+      this._addWallLantern(off, 6.2,  50.0, 0, -1);
+      this._addWallLantern(-50.0, 6.2, off,  1, 0);
+      this._addWallLantern( 50.0, 6.2, off, -1, 0);
+    }
+
+    // ── 1. Helical Split-Level Concrete Parking Garage around 36×36m Central Pit ──
+    const addColStack = (cx, cz, segs) => {
+      for (const [y0, y1] of segs) {
+        this._addBox(cx, y0, cz, 1.4, y1 - y0, 1.4, pillarMat, true, true);
+        this._addBox(cx, y0 + 0.6, cz, 1.48, 0.36, 1.48, hazardMat, false, false);
+      }
+    };
+
+    const southSegs = [[0, 3.55], [4.0, 7.55], [8.0, 11.55]];
+    for (const cx of [-36.5, -19.5, 0, 19.5, 36.5]) {
+      for (const cz of [19.5, 36.5]) addColStack(cx, cz, southSegs);
+    }
+
+    const northSegs = [[0, 5.55], [6.0, 9.55], [10.0, 13.55]];
+    for (const cx of [-36.5, -19.5, 0, 19.5, 36.5]) {
+      for (const cz of [-36.5, -19.5]) addColStack(cx, cz, northSegs);
+    }
+
+    // Level 1 South Deck (4.0m) + Two Wide Pit-to-L1 Entry Ramps (0 -> 4.0m)
+    span(-38.0, 38.0, 3.55, 4.0, 18.0, 38.0, deckMat);
+    this._addWedgeRamp(-16.0, -10.0, 6.0, 18.0, 0, 4.0, '+z', rampMat);
+    this._addWedgeRamp( 10.0,  16.0, 6.0, 18.0, 0, 4.0, '+z', rampMat);
+
+    // East Spiral Ramp 1 -> 1.5 (4.0m -> 6.0m, -z)
+    span(22.0, 36.0, 3.55, 4.0, 10.0, 18.0, deckMat);
+    this._addBox(23.0, 0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(35.0, 0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addWedgeRamp(24.0, 34.0, -10.0, 10.0, 4.0, 6.0, '-z', rampMat);
+    span(22.0, 36.0, 5.55, 6.0, -18.0, -10.0, deckMat);
+    this._addBox(23.0, 0, -11.0, 1.4, 5.55, 1.4, pillarMat);
+    this._addBox(35.0, 0, -11.0, 1.4, 5.55, 1.4, pillarMat);
+
+    // Level 1.5 North Deck (6.0m)
+    span(-38.0, 38.0, 5.55, 6.0, -38.0, -18.0, deckMat);
+
+    // West Spiral Ramp 1.5 -> 2 (6.0m -> 8.0m, +z)
+    span(-36.0, -22.0, 5.55, 6.0, -18.0, -10.0, deckMat);
+    this._addBox(-23.0, 0, -11.0, 1.4, 5.55, 1.4, pillarMat);
+    this._addBox(-35.0, 0, -11.0, 1.4, 5.55, 1.4, pillarMat);
+    this._addWedgeRamp(-34.0, -24.0, -10.0, 10.0, 6.0, 8.0, '+z', rampMat);
+    span(-36.0, -22.0, 7.55, 8.0, 10.0, 18.0, deckMat);
+    this._addBox(-23.0, 4.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(-35.0, 4.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+
+    // Level 2 South Deck (8.0m)
+    span(-38.0, 38.0, 7.55, 8.0, 18.0, 38.0, deckMat);
+
+    // East Spiral Ramp 2 -> 2.5 (8.0m -> 10.0m, -z)
+    span(22.0, 36.0, 7.55, 8.0, 10.0, 18.0, deckMat);
+    this._addBox(23.0, 4.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(35.0, 4.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addWedgeRamp(24.0, 34.0, -10.0, 10.0, 8.0, 10.0, '-z', rampMat);
+    span(22.0, 36.0, 9.55, 10.0, -18.0, -10.0, deckMat);
+    this._addBox(23.0, 6.0, -11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(35.0, 6.0, -11.0, 1.4, 3.55, 1.4, pillarMat);
+
+    // Level 2.5 North Deck (10.0m)
+    span(-38.0, 38.0, 9.55, 10.0, -38.0, -18.0, deckMat);
+
+    // West Spiral Ramp 2.5 -> 3 (10.0m -> 12.0m, +z)
+    span(-36.0, -22.0, 9.55, 10.0, -18.0, -10.0, deckMat);
+    this._addBox(-23.0, 6.0, -11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(-35.0, 6.0, -11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addWedgeRamp(-34.0, -24.0, -10.0, 10.0, 10.0, 12.0, '+z', rampMat);
+    span(-36.0, -22.0, 11.55, 12.0, 10.0, 18.0, deckMat);
+    this._addBox(-23.0, 8.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(-35.0, 8.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+
+    // Level 3 South Roof Deck (12.0m)
+    span(-38.0, 38.0, 11.55, 12.0, 18.0, 38.0, deckMat);
+
+    // East Spiral Ramp 3 -> 3.5 (12.0m -> 14.0m, -z)
+    span(22.0, 36.0, 11.55, 12.0, 10.0, 18.0, deckMat);
+    this._addBox(23.0, 8.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(35.0, 8.0, 11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addWedgeRamp(24.0, 34.0, -10.0, 10.0, 12.0, 14.0, '-z', rampMat);
+    span(22.0, 36.0, 13.55, 14.0, -18.0, -10.0, deckMat);
+    this._addBox(23.0, 10.0, -11.0, 1.4, 3.55, 1.4, pillarMat);
+    this._addBox(35.0, 10.0, -11.0, 1.4, 3.55, 1.4, pillarMat);
+
+    // Level 3.5 North Summit Roof Deck (14.0m)
+    span(-38.0, 38.0, 13.55, 14.0, -38.0, -18.0, deckMat);
+
+    // Outer rooftop concrete parapets (pit edge left open for vertical drops)
+    span(-38.0, 38.0, 12.0, 13.0,  37.2,  38.0, pillarMat);
+    span(-38.0, 38.0, 14.0, 15.0, -38.0, -37.2, pillarMat);
+
+    // Under-slab fluorescent ceiling strip lights on every covered deck
+    let lightIdx = 0;
+    for (const [yUnder, zPos] of [[3.33, 28], [7.33, 28], [11.33, 28], [5.33, -28], [9.33, -28], [13.33, -28]]) {
+      for (const lx of [-24, 0, 24]) {
+        addStripLight(lx, yUnder, zPos, true, lx === 0, lightIdx++);
+      }
+    }
+
+    // ── 2. Ten Parked 3D Cars (Halo-style cover on pit floor & flat decks) ──
+    const addCar = (cx, baseY, cz, alongZ, matIdx) => {
+      const bMat = carBodyMats[matIdx % carBodyMats.length];
+      if (alongZ) {
+        this._addBox(cx, baseY, cz, 2.2, 0.85, 4.8, bMat, true, true);
+        this._addBox(cx, baseY + 0.85, cz, 1.9, 0.6, 2.4, cabinMat, true, true);
+        this._addBox(cx, baseY + 0.42, cz + 2.42, 1.7, 0.22, 0.22, headMat, false, false);
+        this._addBox(cx, baseY + 0.42, cz - 2.42, 1.7, 0.22, 0.22, tailMat, false, false);
+      } else {
+        this._addBox(cx, baseY, cz, 4.8, 0.85, 2.2, bMat, true, true);
+        this._addBox(cx, baseY + 0.85, cz, 2.4, 0.6, 1.9, cabinMat, true, true);
+        this._addBox(cx + 2.42, baseY + 0.42, cz, 0.22, 0.22, 1.7, headMat, false, false);
+        this._addBox(cx - 2.42, baseY + 0.42, cz, 0.22, 0.22, 1.7, tailMat, false, false);
+      }
+    };
+
+    addCar(-8.0,  0,    -6.0, true,  0);
+    addCar( 8.0,  0,    -6.0, true,  1);
+    addCar(-10.0, 4.0,  32.0, false, 2);
+    addCar( 10.0, 4.0,  32.0, false, 3);
+    addCar(-12.0, 6.0, -32.0, false, 4);
+    addCar( 12.0, 6.0, -32.0, false, 0);
+    addCar( 0.0,  8.0,  32.0, false, 1);
+    addCar( 0.0, 10.0, -32.0, false, 3);
+    addCar(-12.0, 12.0, 31.0, false, 4);
+    addCar( 12.0, 14.0,-31.0, false, 2);
+
+    // ── 3. Bot Parkour Navigation Graph (Continuous Helical Spiral + Pit Drops) ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);
+    addN('g_pit_c', 0, 0, 0, true);
+    addN('g_rw_bot', -13.0, 0, 5.0, true);
+    addN('g_re_bot',  13.0, 0, 5.0, true);
+
+    addN('l1_sw', -13.0, 4.0, 24.0); addN('l1_sc', 0, 4.0, 24.0); addN('l1_se', 13.0, 4.0, 24.0); addN('l1_e_bot', 29.0, 4.0, 14.0);
+    addN('l15_e_top', 29.0, 6.0, -14.0); addN('l15_ne', 16.0, 6.0, -24.0); addN('l15_nc', 0, 6.0, -24.0); addN('l15_nw', -16.0, 6.0, -24.0); addN('l15_w_bot', -29.0, 6.0, -14.0);
+    addN('l2_w_top', -29.0, 8.0, 14.0); addN('l2_sw', -16.0, 8.0, 24.0); addN('l2_sc', 0, 8.0, 24.0); addN('l2_se', 16.0, 8.0, 24.0); addN('l2_e_bot', 29.0, 8.0, 14.0);
+    addN('l25_e_top', 29.0, 10.0, -14.0); addN('l25_ne', 16.0, 10.0, -24.0); addN('l25_nc', 0, 10.0, -24.0); addN('l25_nw', -16.0, 10.0, -24.0); addN('l25_w_bot', -29.0, 10.0, -14.0);
+    addN('l3_w_top', -29.0, 12.0, 14.0); addN('l3_sw', -16.0, 12.0, 24.0); addN('l3_sc', 0, 12.0, 24.0); addN('l3_se', 16.0, 12.0, 24.0); addN('l3_e_bot', 29.0, 12.0, 14.0);
+    addN('l35_e_top', 29.0, 14.0, -14.0); addN('l35_ne', 16.0, 14.0, -24.0); addN('l35_nc', 0, 14.0, -24.0); addN('l35_nw', -16.0, 14.0, -24.0);
+
+    addE('g_rw_bot', 'l1_sw', 'ramp'); addE('g_re_bot', 'l1_se', 'ramp');
+    for (const [a, b] of [
+      ['l1_sw','l1_sc'], ['l1_sc','l1_se'], ['l1_se','l1_e_bot'],
+      ['l15_e_top','l15_ne'], ['l15_ne','l15_nc'], ['l15_nc','l15_nw'], ['l15_nw','l15_w_bot'],
+      ['l2_w_top','l2_sw'], ['l2_sw','l2_sc'], ['l2_sc','l2_se'], ['l2_se','l2_e_bot'],
+      ['l25_e_top','l25_ne'], ['l25_ne','l25_nc'], ['l25_nc','l25_nw'], ['l25_nw','l25_w_bot'],
+      ['l3_w_top','l3_sw'], ['l3_sw','l3_sc'], ['l3_sc','l3_se'], ['l3_se','l3_e_bot'],
+      ['l35_e_top','l35_ne'], ['l35_ne','l35_nc'], ['l35_nc','l35_nw'],
+    ]) addE(a, b, 'walk');
+
+    addE('l1_e_bot', 'l15_e_top', 'ramp');
+    addE('l15_w_bot', 'l2_w_top', 'ramp');
+    addE('l2_e_bot', 'l25_e_top', 'ramp');
+    addE('l25_w_bot', 'l3_w_top', 'ramp');
+    addE('l3_e_bot', 'l35_e_top', 'ramp');
+
+    for (const src of ['l1_sc', 'l15_nc', 'l2_sc', 'l25_nc', 'l3_sc', 'l35_nc']) {
+      addE(src, 'g_pit_c', 'drop');
+    }
+
+    // ── 4. Power-Up Spawns & Lighting ──
+    for (const [x, y, z] of [
+      [0, 0, -4.0], [0, 4.0, 26.0], [0, 6.0, -26.0],
+      [-28.0, 8.0, 24.0], [28.0, 10.0, -24.0],
+      [0, 12.0, 24.0], [0, 14.0, -24.0],
+      [-42.0, 0, 0], [42.0, 0, 0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    // Look brightened at wiring time (Cathedral precedent): the authored
+    // values were Foundry-class dark. Sun/sky/lantern/wall kept as authored.
+    this._applyLook({
+      hemiSky: 0x5a6c85, hemiGround: 0x2c3038, hemi: 0.95,
+      sun: 0x9fb8d4, sunI: 1.45,
+      bounce: 0x46587a, bounceI: 0.44,
+      fog: 0x1d2634, bg: 0x151d2a, fogDensity: 0.010,
+      sky: 0xffffff, lantern: 0xffd27d, wall: 0xffc864, exposure: 1.12,
+    });
+  }
+
       loadMap(id, seed = 1) {
-        const known = ['castle', 'cathedral', 'hollow'];
+        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane' };
+        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -5639,6 +6220,14 @@ _buildHollowLane() {
         }
         if (nextId === 'hollow') {
           this._buildHollowLane();
+          return true;
+        }
+        if (nextId === 'backrooms') {
+          this._buildBackrooms();
+          return true;
+        }
+        if (nextId === 'garage') {
+          this._buildParkingGarage();
           return true;
         }
         return true;
@@ -7375,39 +7964,84 @@ _buildHollowLane() {
         src.stop(now + 0.24);
       }
 
-      // Procedural shotgun blast: noise crack + low thump, no audio file
+      // Procedural shotgun blast: LOUD layered blast, no audio file.
+      // Transient snap + broadband noise body + sub thump, summed through
+      // a dedicated bus (gain -> soft-clip waveshaper -> limiter-style
+      // compressor -> destination) so the summed peak sits near full
+      // scale (~0.95) instead of clipping into mush. Deliberately the
+      // loudest SFX in the game: roughly 2-3x the perceived level of the
+      // original modest crack (0.5) + thump (0.42).
       playShotgunBlast() {
         if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
-        // Crack: broadband noise through a collapsing low-pass
+        // Dedicated blast bus with gentle saturation + limiting
+        const bus = this.ctx.createGain();
+        bus.gain.value = 0.9;
+        const shaper = this.ctx.createWaveShaper();
+        const curve = new Float32Array(257);
+        for (let i = 0; i < curve.length; i++) {
+          const x = (i / (curve.length - 1)) * 2 - 1;
+          curve[i] = Math.tanh(1.8 * x) / Math.tanh(1.8);
+        }
+        shaper.curve = curve;
+        shaper.oversample = '2x';
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -3;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.001;
+        limiter.release.value = 0.18;
+        bus.connect(shaper);
+        shaper.connect(limiter);
+        limiter.connect(this.ctx.destination);
+
+        // 1) Transient snap: very short high-passed noise click at t=0
+        const click = this.ctx.createBufferSource();
+        click.buffer = this._noiseBuffer();
+        const clickFilter = this.ctx.createBiquadFilter();
+        clickFilter.type = 'highpass';
+        clickFilter.frequency.value = 1200;
+        const clickGain = this.ctx.createGain();
+        clickGain.gain.setValueAtTime(0.001, now);
+        clickGain.gain.linearRampToValueAtTime(0.6, now + 0.002);
+        clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+        click.connect(clickFilter);
+        clickFilter.connect(clickGain);
+        clickGain.connect(bus);
+        click.start(now, Math.random() * 0.3);
+        click.stop(now + 0.05);
+
+        // 2) Body: broadband noise through a collapsing low-pass,
+        // near-instant attack, ~0.34s exponential decay — crack + roar
         const src = this.ctx.createBufferSource();
         src.buffer = this._noiseBuffer();
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(3400, now);
-        filter.frequency.exponentialRampToValueAtTime(240, now + 0.3);
+        filter.frequency.setValueAtTime(6800, now);
+        filter.frequency.exponentialRampToValueAtTime(260, now + 0.28);
         const gain = this.ctx.createGain();
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.5, now + 0.006);
+        gain.gain.linearRampToValueAtTime(1.0, now + 0.003);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(bus);
         src.start(now, Math.random() * 0.3);
         src.stop(now + 0.38);
-        // Thump: sine drop for body
+
+        // 3) Chest thump: sine sweep 165 -> 42 Hz over ~0.38s
         const osc = this.ctx.createOscillator();
         const oGain = this.ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(130, now);
-        osc.frequency.exponentialRampToValueAtTime(38, now + 0.22);
+        osc.frequency.setValueAtTime(165, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
         oGain.gain.setValueAtTime(0.001, now);
-        oGain.gain.linearRampToValueAtTime(0.42, now + 0.008);
-        oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        oGain.gain.linearRampToValueAtTime(0.9, now + 0.005);
+        oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
         osc.connect(oGain);
-        oGain.connect(this.ctx.destination);
+        oGain.connect(bus);
         osc.start(now);
-        osc.stop(now + 0.28);
+        osc.stop(now + 0.45);
       }
 
       // Short metallic two-note clack when the shotgun is picked up
@@ -7593,7 +8227,7 @@ _buildHollowLane() {
         this.edgePenalties = new Map();
         this._buildGroundNavGrid();
         if (mode === 'castle') this._buildParkourGraph();
-        else if (mode === 'cathedral' || mode === 'hollow') { this._buildCityParkour(); this._buildAutoParkour(); this._stitchVerticalLinks(); this._stitchWideLinks(); }
+        else if (mode === 'cathedral' || mode === 'hollow' || mode === 'backrooms' || mode === 'garage') { this._buildCityParkour(); this._buildAutoParkour(); this._dockDeclaredNodes(); this._stitchVerticalLinks(); this._stitchWideLinks(); }
         else this._buildAutoParkour();
         this._stitchAutoDrops();
       }
@@ -7650,13 +8284,99 @@ _buildHollowLane() {
             if (dy > -0.4 || hd > 6.5) continue;
             this.addEdge(e[0], e[1], 'drop', false);
           } else {
-            if (!this.hasWalkCorridor(a.pos, b.pos, 0.3)) continue;
-            this.addEdge(e[0], e[1], type, true);
+            if (!this.hasWalkCorridor(a.pos, b.pos, 0.3)) {
+              // Profile fallback for authored ramp/walk/stair edges: the
+              // corridor check hard-rejects any edge whose endpoints differ
+              // by more than 1.85m, which kills honest helical ramp chains
+              // (the parking garage) even though the ground profile between
+              // the nodes is one continuous surface. Re-test the real
+              // profile; only a continuous ramp-shaped profile is admitted,
+              // so lying edges (void crossings, through-geometry) still die.
+              if ((type !== 'ramp' && type !== 'walk' && type !== 'stair') || !this._profileContinuous(a.pos, b.pos)) continue;
+            }
+            this._addDeclaredEdge(e[0], e[1], type, a.pos, b.pos);
           }
         }
         for (const n of nodes) {
           if (!n.foot || !kept.has(n.id)) continue;
           this._stitchToGround(n.id, 8, 4, 'walk', true);
+        }
+      }
+
+      // Dock validated declared nodes onto the auto parkour net wherever
+      // the real ground profile between them is one continuous surface
+      // (the same _profileContinuous test as the declared-edge fallback).
+      // Needed when a deck's only authored link is one long ramp edge and
+      // the nearest auto node sits more than a stitch-length from the deck
+      // node (the parking garage's helical ramps): the graph is connected,
+      // but a bot repathing mid-ramp finds every route leads back through
+      // the ramp base and flip-flops at the ramp foot forever. Docks give
+      // the net forward exits at ramp tops and deck edges. Only
+      // profile-continuous pairs are linked, so pits, voids and parapets
+      // still separate levels.
+      // Admit a declared walk/ramp/stair edge, subdividing long edges
+      // with intermediate nodes sampled onto the real ground profile
+      // (~3m apart). A bot repathing mid-edge otherwise finds start
+      // nodes only at the edge's far ends (or off-route entirely, where
+      // stacked decks leave the auto net sampling the roof above), and
+      // the path it gets routes it back toward the edge's start — on the
+      // garage's decks and ramps that flip-flops the bot in place.
+      // Waypoints on the route itself keep every repath moving forward.
+      _addDeclaredEdge(aId, bId, type, aPos, bPos) {
+        const hd = Math.hypot(bPos.x - aPos.x, bPos.z - aPos.z);
+        if (hd <= 4.5) { this.addEdge(aId, bId, type, true); return; }
+        const count = Math.floor(hd / 3.0);
+        // Subdivide only when the real ground tracks the straight chord
+        // between the endpoints at every waypoint: on a piecewise profile
+        // (flat deck breaking into a ramp, a crest, a step) a chord-height
+        // waypoint floats off the surface and a bot told to walk to it
+        // stops and jumps in place forever. Non-tracking edges stay whole.
+        const mids = [];
+        for (let k = 1; k <= count; k++) {
+          const t = k / (count + 1);
+          const px = aPos.x + (bPos.x - aPos.x) * t;
+          const pz = aPos.z + (bPos.z - aPos.z) * t;
+          const expected = aPos.y + (bPos.y - aPos.y) * t;
+          const gy = this.physics.getGroundHeightBelow(px, pz, Math.max(aPos.y, bPos.y) + 0.3, 0.16);
+          if (!isFinite(gy) || Math.abs(gy - expected) > 0.5) { this.addEdge(aId, bId, type, true); return; }
+          mids.push({ px, pz, gy });
+        }
+        let prevId = aId;
+        for (let k = 0; k < mids.length; k++) {
+          const midId = `sub_${aId}_${bId}_${k + 1}`;
+          if (!this.nodeMap.has(midId)) this.addNode(midId, mids[k].px, mids[k].gy, mids[k].pz);
+          this.addEdge(prevId, midId, type, true);
+          prevId = midId;
+        }
+        this.addEdge(prevId, bId, type, true);
+      }
+
+      _dockDeclaredNodes() {
+        const declared = world.cityNodes || [];
+        if (!declared.length) return;
+        const declaredIds = new Set(declared.map((n) => n.id));
+        for (const n of declared) {
+          const a = this.nodeMap.get(n.id);
+          if (!a) continue;
+          const linked = new Set((this.adj.get(a.id) || []).map((e) => e.to));
+          const candidates = [];
+          for (const b of this.nodes) {
+            if (b === a || b.layer === 'ground' || declaredIds.has(b.id)) continue;
+            if (linked.has(b.id)) continue;
+            const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+            if (hd < 0.4 || hd > 8.0) continue;
+            if (Math.abs(b.pos.y - a.pos.y) > 2.2) continue;
+            candidates.push({ b, hd });
+          }
+          candidates.sort((p, q) => p.hd - q.hd);
+          let tested = 0;
+          for (const { b } of candidates) {
+            if (tested >= 24) break;
+            tested++;
+            if (!this._profileContinuous(a.pos, b.pos)) continue;
+            this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.16 ? 'ramp' : 'walk', true);
+            linked.add(b.id);
+          }
         }
       }
 
@@ -7869,6 +8589,41 @@ _buildHollowLane() {
           const anchorToStep = hd * (bigStepIdx / steps);
           if (stepToTarget <= 2.4 && anchorToStep <= 2.65) this.addEdge(lo.id, hi.id, 'jump', true);
         }
+      }
+
+      // Sampled ground-profile continuity test between two node
+      // positions, sharing _profileLink's sampling. True only when the
+      // real ground forms one continuous ramp-shaped surface: every sample
+      // present, no void dips (profile never falls more than 0.5m below
+      // the lower endpoint's level), no single step up or down over 0.62m,
+      // and the profile arrives at the higher node's level. A void
+      // crossing collapses to the floor mid-segment and fails the dip
+      // test; a through-geometry crossing spikes a >0.62m step or drops
+      // the profile off the far side and fails too.
+      _profileContinuous(aPos, bPos) {
+        const lo = aPos.y <= bPos.y ? aPos : bPos;
+        const hi = lo === aPos ? bPos : aPos;
+        const hd = Math.hypot(hi.x - lo.x, hi.z - lo.z);
+        if (hd < 0.05) return Math.abs(hi.y - lo.y) <= 0.62;
+        const steps = Math.max(2, Math.ceil(hd / 0.4));
+        let prev = lo.y;
+        for (let i = 1; i <= steps; i++) {
+          let gy;
+          if (i === steps) {
+            gy = hi.y;
+          } else {
+            const t = i / steps;
+            const px = lo.x + (hi.x - lo.x) * t;
+            const pz = lo.z + (hi.z - lo.z) * t;
+            gy = this.physics.getGroundHeightBelow(px, pz, hi.y + 0.3, 0.16);
+            if (!isFinite(gy)) return false;
+          }
+          if (gy < lo.y - 0.5) return false;
+          const d = gy - prev;
+          if (d > 0.62 || d < -0.62) return false;
+          prev = gy;
+        }
+        return true;
       }
 
       _profileLink(lo, hi, hd, dy) {
