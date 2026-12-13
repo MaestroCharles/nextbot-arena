@@ -3167,33 +3167,48 @@
       }
 
       setShirt(tex, texId) {
-        // The shirt graphic is ONE whole image on a print panel fitted to
-        // the chest — front AND back, like a real graphic tee — instead of
-        // a texture smeared across the separate torso pieces. The material
-        // is unlit and exempt from tone mapping, so the print reads at
-        // full brightness in any lighting (dark rooms, blackout, daylight).
+        // The shirt graphic WRAPS the torso: a tube lathed to the body's
+        // own elliptical profile, carrying one full print centered on the
+        // chest and another centered on the back, seams meeting under the
+        // arms — a real all-over-print tee, not floating rectangles. The
+        // material is unlit and exempt from tone mapping, so the print
+        // reads at full brightness in any lighting. The texture is cloned
+        // per rig (wrapped 2x) so the shared bot-face texture that the
+        // actual nextbots use is never disturbed.
         if (tex) {
           if (!this._shirtMesh) {
-            const geo = new THREE.PlaneGeometry(0.42, 0.52);
-            const mat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
+            const profile = [
+              new THREE.Vector2(0.225, -0.20),
+              new THREE.Vector2(0.200, -0.06),
+              new THREE.Vector2(0.190, 0.10),
+              new THREE.Vector2(0.193, 0.26),
+            ];
+            const geo = new THREE.LatheGeometry(profile, 24);
+            const mat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, side: THREE.DoubleSide });
             this._shirtMesh = new THREE.Mesh(geo, mat);
-            this._shirtMesh.position.set(0, 0, 0.148);
+            this._shirtMesh.scale.set(1.12, 1, 0.74);
+            this._shirtMesh.position.set(0, 0.03, 0);
             this.chest.add(this._shirtMesh);
-            this._shirtMeshBack = new THREE.Mesh(geo, mat);
-            this._shirtMeshBack.position.set(0, 0, -0.148);
-            this._shirtMeshBack.rotation.y = Math.PI;
-            this.chest.add(this._shirtMeshBack);
           }
-          this._shirtMesh.material.map = tex;
-          this._shirtMesh.material.needsUpdate = true;
+          if (this._shirtTexId !== texId || !this._shirtTex) {
+            if (this._shirtTex) this._shirtTex.dispose();
+            this._shirtTex = tex.clone();
+            this._shirtTex.wrapS = THREE.RepeatWrapping;
+            this._shirtTex.repeat.set(2, 1);
+            this._shirtTex.offset.set(0.5, 0);
+            this._shirtTex.needsUpdate = true;
+            this._shirtSrcVersion = tex.version;
+            this._shirtMesh.material.map = this._shirtTex;
+            this._shirtMesh.material.needsUpdate = true;
+          } else if (tex.version !== this._shirtSrcVersion) {
+            // The shared source finished loading after the clone was made.
+            this._shirtTex.needsUpdate = true;
+            this._shirtSrcVersion = tex.version;
+          }
           this._shirtMesh.visible = true;
-          this._shirtMeshBack.visible = true;
           this._shirtTexId = texId || null;
         } else if (this._shirtMesh) {
           this._shirtMesh.visible = false;
-          this._shirtMeshBack.visible = false;
-          this._shirtMesh.material.map = null;
-          this._shirtMesh.material.needsUpdate = true;
           this._shirtTexId = null;
         }
       }
