@@ -1893,6 +1893,11 @@
     #cos-shirt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: 100%; max-height: 236px; overflow-y: auto; padding-right: 2px; }
     #cos-shirt-grid .bot-pick-tile { width: auto; }
     #cos-shirt-grid .bot-pick-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+
+    #main-menu-overlay { transition: background-color 0.45s ease; }
+    #menu-bg-canvas { transition: opacity 0.45s ease; }
+    #main-menu-overlay.map-preview { background: rgba(5, 6, 8, 0.38); }
+    #main-menu-overlay.map-preview #menu-bg-canvas { opacity: 0; }
 </style>
 </head>
 <body class="in-main-menu">
@@ -1921,6 +1926,10 @@
         <button class="btn-menu-secondary btn-brainrot" id="btn-character" type="button">
           <span>Character</span>
           <span class="brainrot-state" id="char-btn-points">0 pts</span>
+        </button>
+        <button class="btn-menu-secondary btn-brainrot" id="btn-map" type="button">
+          <span>Map</span>
+          <span class="brainrot-state" id="map-btn-state">Random</span>
         </button>
         <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
           <span>Supreme Brainrot Mode</span>
@@ -1986,6 +1995,9 @@
         </div>
         <div id="cos-shirt-grid" role="group" aria-label="Shirt graphics"></div>
         <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
+        <button class="btn-menu-secondary" id="btn-char-back" type="button">Back</button>
+      </div>
+      <div class="menu-actions" id="menu-map-screen" hidden>
         <div class="menu-net-title">Map</div>
     <div class="map-picker" id="map-picker" role="group" aria-label="Map">
       <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
@@ -2000,7 +2012,7 @@
       <button class="map-btn" type="button" data-map="colosseum" aria-pressed="false">Colosseum</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
-        <button class="btn-menu-secondary" id="btn-char-back" type="button">Back</button>
+        <button class="btn-menu-secondary" id="btn-map-back" type="button">Back</button>
       </div>
           <div class="menu-actions menu-dev-screen" id="tuning-drawer" hidden>
         <div class="drawer-header">
@@ -13961,6 +13973,7 @@ _buildColosseum() {
     const botPickLabel = document.getElementById('bot-pick-label');
     const menuBotScreen = document.getElementById('menu-bot-screen');
     const menuCharScreen = document.getElementById('menu-char-screen');
+    const menuMapScreen = document.getElementById('menu-map-screen');
     const botPickGrid = document.getElementById('bot-pick-grid');
     const btnBotPickBack = document.getElementById('btn-bot-pick-back');
     const menuBotNote = document.getElementById('menu-bot-note');
@@ -14057,19 +14070,23 @@ _buildColosseum() {
       const isBots = which === 'bots';
       const isDev = which === 'dev';
       const isChar = which === 'char';
-      menuActionsMain.hidden = isNet || isBots || isDev || isChar;
+      const isMap = which === 'map';
+      menuActionsMain.hidden = isNet || isBots || isDev || isChar || isMap;
       menuNetPanel.hidden = !isNet;
       if (menuBotScreen) menuBotScreen.hidden = !isBots;
       if (menuCharScreen) menuCharScreen.hidden = !isChar;
+      if (menuMapScreen) menuMapScreen.hidden = !isMap;
       if (drawer) drawer.hidden = !isDev;
       if (btnOpenBotPick) {
-        btnOpenBotPick.hidden = isBots || isDev || isChar;
+        btnOpenBotPick.hidden = isBots || isDev || isChar || isMap;
         btnOpenBotPick.disabled = which === 'join';
       }
       if (menuBotNote) menuBotNote.hidden = which !== 'join';
       mainMenuOverlay.classList.toggle('choosing', isBots);
-      if (isChar) { refreshCharMenu(); startCharPreview(); return; }
+      if (isChar) { refreshCharMenu(); startCharPreview(); stopMapPreview(); return; }
       stopCharPreview();
+      if (isMap) { syncMapUI(); startMapPreview(); return; }
+      stopMapPreview();
       if (isBots || isDev) return;
       if (!isNet) return;
       menuNetMode = which;
@@ -14152,6 +14169,21 @@ _buildColosseum() {
     }
     if (btnCharBack) {
       btnCharBack.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showMenuPanel('main');
+      });
+    }
+    const btnMap = document.getElementById('btn-map');
+    const btnMapBack = document.getElementById('btn-map-back');
+    if (btnMap) {
+      btnMap.addEventListener('click', (e) => {
+        e.stopPropagation();
+        chaseAudio.unlock();
+        showMenuPanel('map');
+      });
+    }
+    if (btnMapBack) {
+      btnMapBack.addEventListener('click', (e) => {
         e.stopPropagation();
         showMenuPanel('main');
       });
@@ -14972,6 +15004,11 @@ _buildColosseum() {
         btn.disabled = guest;
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
+      const mbs = document.getElementById('map-btn-state');
+      if (mbs) {
+        const active = picker.querySelector(`.map-btn[data-map="${mapChoice}"]`);
+        mbs.textContent = active ? active.textContent : 'Random';
+      }
     };
 
     const diffPicker = document.getElementById('diff-picker');
@@ -15104,6 +15141,46 @@ _buildColosseum() {
       if (charPreviewCanvas) charPreviewCanvas.style.display = 'none';
       if (menuCanvas) menuCanvas.style.opacity = '';
     };
+
+    // ===== MAP PREVIEW — in the Map tab, a chosen map becomes the menu
+    // background: the real world seen from the player spawn, panning
+    // slowly. Random keeps the running-guy backdrop. =====
+    let mapPreviewOn = false;
+    let mapPreviewAnimId = null;
+    let mapPreviewLastTs = 0;
+    let mapPreviewTime = 0;
+    const drawMapPreview = (ts) => {
+      if (!mapPreviewOn || !inMainMenu || !menuMapScreen || menuMapScreen.hidden) { mapPreviewAnimId = null; return; }
+      mapPreviewAnimId = requestAnimationFrame(drawMapPreview);
+      const dt = mapPreviewLastTs ? Math.min(0.05, (ts - mapPreviewLastTs) * 0.001) : 0.016;
+      mapPreviewLastTs = ts;
+      mapPreviewTime += dt;
+      if (!window.__nbaCam) {
+        const sp = CONFIG.spawnPoint;
+        const yaw = mapPreviewTime * 0.1;
+        camera.position.set(sp.x, sp.y + 1.62 + Math.sin(mapPreviewTime * 0.23) * 0.12, sp.z);
+        camera.lookAt(
+          sp.x + Math.sin(yaw) * 10,
+          sp.y + 1.3 + Math.sin(mapPreviewTime * 0.17) * 0.35,
+          sp.z - Math.cos(yaw) * 10
+        );
+      }
+    };
+    const startMapPreview = () => {
+      if (mapChoice === 'random') { stopMapPreview(); return; }
+      if (world && world.mapId !== mapChoice) world.loadMap(mapChoice);
+      mapPreviewOn = true;
+      mainMenuOverlay.classList.add('map-preview');
+      if (!mapPreviewAnimId) { mapPreviewLastTs = 0; mapPreviewAnimId = requestAnimationFrame(drawMapPreview); }
+    };
+    const stopMapPreview = () => {
+      mapPreviewOn = false;
+      mainMenuOverlay.classList.remove('map-preview');
+    };
+    if (mapPicker) mapPicker.addEventListener('click', () => {
+      if (menuMapScreen && !menuMapScreen.hidden) startMapPreview();
+    });
+
 
     const applyLocalCosmetics = () => {
       COSMETICS.validate();
