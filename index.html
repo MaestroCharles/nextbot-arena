@@ -1898,6 +1898,9 @@
     #menu-bg-canvas { transition: opacity 0.45s ease; }
     #main-menu-overlay.map-preview { background: rgba(5, 6, 8, 0.38); }
     #main-menu-overlay.map-preview #menu-bg-canvas { opacity: 0; }
+
+    .btn-gameover-menu { margin-top: 10px; background: rgba(12, 12, 15, 0.88); color: #a89f92; border: 1px solid rgba(168, 156, 138, 0.35); box-shadow: none; }
+    .btn-gameover-menu:hover { color: #f0e8dc; border-color: rgba(220, 38, 38, 0.65); }
 </style>
 </head>
 <body class="in-main-menu">
@@ -1934,6 +1937,10 @@
         <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
           <span>Supreme Brainrot Mode</span>
           <span class="brainrot-state" id="brainrot-state">Off</span>
+        </button>
+        <button class="btn-menu-secondary btn-brainrot" id="btn-hunter" type="button" aria-pressed="false">
+          <span>Play as a Bot</span>
+          <span class="brainrot-state" id="hunter-state">Off</span>
         </button>
         <button class="btn-menu-secondary" id="btn-developer" type="button">Developer</button>
         <button class="btn-menu-secondary" id="btn-quit-game" type="button">Quit</button>
@@ -2240,6 +2247,7 @@
         </div>
       </div>
       <button class="btn-try-again" id="btn-try-again" type="button">Try Again</button>
+      <button class="btn-try-again btn-gameover-menu" id="btn-gameover-menu" type="button">Return to Main Menu</button>
     </div>
   </div>
 
@@ -2257,7 +2265,7 @@
 
   <!-- Shotgun Held Indicator -->
   <div id="shotgun-hud">
-    <span><span class="dash-key">[Q]</span> SHOTGUN &mdash; 1 SHELL</span>
+    <span><span class="dash-key">[Q / CLICK]</span> SHOTGUN &mdash; 1 SHELL</span>
   </div>
 
   <!-- Golden Immunity Indicator (visible while the reward timer runs) -->
@@ -9003,6 +9011,7 @@ _buildVenatorHangar() {
         this.state = 'IDLE';
         this.speedMultiplier = 1.0;
         this.jumpMultiplier = 1.0;
+        this.hunterSpeed = 0;
 
         // Evade Dash (Q) with 15s cooldown
         this.dashDuration = 0.22;
@@ -9068,6 +9077,12 @@ _buildVenatorHangar() {
 
       triggerDash() {
         if (this.onEvadeOverride && this.onEvadeOverride()) return true;
+        return this.dashDirect();
+      }
+
+      // The dash itself, no override: the Evade button calls this so it
+      // always evades, even while the shotgun is held.
+      dashDirect() {
         if (this.dashCooldown > 0 || this.dashTimer > 0) return false;
 
         let fwd = (this.keys.KeyW || this.keys.ArrowUp ? 1 : 0) - (this.keys.KeyS || this.keys.ArrowDown ? 1 : 0);
@@ -9168,7 +9183,9 @@ _buildVenatorHangar() {
           this.velocity.y = Math.max(0, this.velocity.y * Math.max(0, 1 - dt * 6.0));
         } else {
           const isSprinting = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || this.mobileInput.sprinting);
-          const maxSpeed = (isSprinting ? CONFIG.sprintSpeed : CONFIG.walkSpeed) * this.speedMultiplier * analogMag;
+          const maxSpeed = this.hunterSpeed > 0
+            ? this.hunterSpeed * analogMag
+            : (isSprinting ? CONFIG.sprintSpeed : CONFIG.walkSpeed) * this.speedMultiplier * analogMag;
 
           if (hasInput) {
             const accel = this.grounded ? CONFIG.acceleration : CONFIG.airAcceleration;
@@ -12748,7 +12765,7 @@ _buildVenatorHangar() {
             e.preventDefault();
             if (gameOverEl && gameOverEl.classList.contains('visible')) return;
             this.dashBtnEl.classList.add('pressed');
-            this.controller.triggerDash();
+            this.controller.dashDirect();
           }, { passive: false });
           const endDash = (e) => {
             e.stopPropagation();
@@ -13637,9 +13654,9 @@ _buildVenatorHangar() {
       }
     };
 
-    // While the shotgun is held, Q (and the mobile Evade button, which calls
-    // the same triggerDash path) fires it instead of dashing. E is untouched.
-    controller.onEvadeOverride = () => {
+    // While the shotgun is held, Q and left click fire it. The Evade
+    // button always evades — it calls dashDirect, bypassing this override.
+    const fireHeldShotgun = () => {
       if (!shotgun.held) return false;
       if (NET.spectating || isGameOver || inMainMenu) return false;
       shotgun.setHeld(false);
@@ -13647,6 +13664,13 @@ _buildVenatorHangar() {
       fireShotgun();
       return true;
     };
+    controller.onEvadeOverride = () => fireHeldShotgun();
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target !== renderer.domElement && e.target !== container) return;
+      fireHeldShotgun();
+    });
 
     const shotgunHudEl = document.getElementById('shotgun-hud');
     const crosshairEl = document.getElementById('crosshair');
@@ -14290,6 +14314,35 @@ _buildVenatorHangar() {
         applyBrainrotMode(!brainrotOn);
       });
     }
+
+    // ===== PLAY AS A BOT — toggle + round state =====
+    let hunterModeOn = NBA_STORAGE.get('hunter-mode', '0') === '1';
+    const HUNTER = { active: false, id: null, bot: null, warned: false };
+    const HUNTER_WIN_TIME = 180;
+    const iAmHunter = () => HUNTER.active && HUNTER.id === NET.myId;
+    const syncHunterControls = () => {
+      const btn = document.getElementById('btn-hunter');
+      const state = document.getElementById('hunter-state');
+      if (btn) {
+        btn.classList.toggle('is-on', hunterModeOn);
+        btn.setAttribute('aria-pressed', hunterModeOn ? 'true' : 'false');
+      }
+      if (state) state.textContent = hunterModeOn ? 'On' : 'Off';
+    };
+    const applyHunterModeToggle = (on) => {
+      hunterModeOn = Boolean(on);
+      NBA_STORAGE.set('hunter-mode', hunterModeOn ? '1' : '0');
+      syncHunterControls();
+    };
+    const btnHunter = document.getElementById('btn-hunter');
+    if (btnHunter) {
+      btnHunter.addEventListener('click', (e) => {
+        e.stopPropagation();
+        chaseAudio.unlock();
+        applyHunterModeToggle(!hunterModeOn);
+      });
+    }
+    syncHunterControls();
     const btnHostRoom = document.getElementById('btn-host-room');
     const btnJoinRoom = document.getElementById('btn-join-room');
     let menuNetMode = 'host';
@@ -14568,6 +14621,16 @@ _buildVenatorHangar() {
         openMainMenu();
       });
     }
+    const btnGameOverMenu = document.getElementById('btn-gameover-menu');
+    if (btnGameOverMenu) {
+      btnGameOverMenu.addEventListener('click', (e) => {
+        e.stopPropagation();
+        gameOverOverlay.classList.remove('visible');
+        document.body.classList.remove('game-over-active');
+        vignetteEl.style.opacity = '0';
+        openMainMenu();
+      });
+    }
     let gamePhase = 'PRE_START';
     let countdownTimer = 0;
     let lastCountdownSec = 6;
@@ -14578,13 +14641,14 @@ _buildVenatorHangar() {
       chaseAudio.unlock();
       gamePhase = 'COUNTDOWN';
       countdownTimer = 5.0;
+      rollHunter();
       lastCountdownSec = 6;
       startOverlay.classList.remove('visible');
       countdownNumEl.textContent = '5';
       countdownBadge.classList.add('visible');
       showBanner('Run — 5 seconds remaining', 1800);
       if (NET.mode === 'host') {
-        broadcast({ t: 'ev', k: 'countdown' });
+        broadcast({ t: 'ev', k: 'countdown', hunter: HUNTER.active ? HUNTER.id : null, hbot: HUNTER.bot });
         broadcastLobby();
       }
     };
@@ -14602,11 +14666,21 @@ _buildVenatorHangar() {
       startOverlay.classList.remove('visible');
       if (NET.mode !== 'guest') {
         chaser.respawnFarFrom(NET.mode === 'host' ? getAliveCentroid() : controller.position, 0.25);
+        if (HUNTER.active && NET.mode === 'host') {
+          // The hunter starts where the chaser would: far from the pack.
+          if (HUNTER.id === NET.myId) {
+            controller.position.copy(chaser.position);
+            controller.velocity.set(0, 0, 0);
+          } else {
+            broadcast({ t: 'ev', k: 'hunter_spawn', id: HUNTER.id, x: r2(chaser.position.x), y: r2(chaser.position.y), z: r2(chaser.position.z) });
+          }
+        }
       }
       chaseAudio.playCountdownTick(true);
+      if (HUNTER.active && HUNTER.bot) ensureChaseTrack(MediaLibrary.chaseTrackForFace(HUNTER.bot));
       if (brainrotOn) chaseAudio.stopChaseMusic();
       else chaseAudio.startChaseMusic();
-      showBanner('IT IS HERE — RUN', 2200, true);
+      showBanner(HUNTER.active ? (iAmHunter() ? 'YOU ARE THE HUNTER — CATCH THEM ALL' : 'THE HUNTER IS HERE — SURVIVE 3:00') : 'IT IS HERE — RUN', 2200, true);
       if (NET.mode === 'host') {
         broadcast({ t: 'ev', k: 'active' });
         broadcastLobby();
@@ -14625,11 +14699,11 @@ _buildVenatorHangar() {
       }
     };
 
-    const triggerGameOver = (multiplayer = false) => {
+    const triggerGameOver = (multiplayer = false, opts = null) => {
       isGameOver = true;
       gamePhase = 'GAME_OVER';
       if (!multiplayer) timesCaught++;
-      recordBest(survivalTime, true);
+      if (!opts || !opts.skipRecord) recordBest(survivalTime, true);
       {
         const nowUnlocked = unlockedCosmeticIds();
         const fresh = [...nowUnlocked].filter((x) => !unlockSnapshot.has(x));
@@ -14662,7 +14736,7 @@ _buildVenatorHangar() {
       clearGoldenImmunity();
       if (!multiplayer) chaseAudio.playCatchSting();
 
-      if (gameOverHeadingEl) gameOverHeadingEl.textContent = multiplayer ? 'Everyone Was Caught' : 'You Were Caught';
+      if (gameOverHeadingEl) gameOverHeadingEl.textContent = (opts && opts.heading) || (multiplayer ? 'Everyone Was Caught' : 'You Were Caught');
       refreshTryAgainButton();
       gameOverSurvivedEl.textContent = `${survivalTime.toFixed(1)}s`;
       gameOverBestEl.textContent = `${bestSurvivalTime.toFixed(1)}s`;
@@ -14709,6 +14783,7 @@ _buildVenatorHangar() {
       chaseAudio.setChaseRate(1);
       brainrotMixer.stopAll();
       exitSpectator();
+      clearHunter();
 
       // Reset player state to spawn (multiplayer: small ring offset per player slot)
       controller.position.copy(CONFIG.spawnPoint).add(getSlotSpawnOffset(getMySlot()));
@@ -15116,6 +15191,8 @@ _buildVenatorHangar() {
         this.sprinting = false;
         this.dancing = false;
         this.holdingShotgun = false;
+        this.hunterBot = null;
+        this.hunterSprite = null;
         this.alive = true;
         this.hasState = false;
         this.sinceUpdate = 0;
@@ -15149,6 +15226,22 @@ _buildVenatorHangar() {
         this.plateTex.needsUpdate = true;
       }
 
+      setHunterVisual(botId) {
+        this.hunterBot = botId || null;
+        if (this.hunterBot) {
+          if (!this.hunterSprite) {
+            this.hunterSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+            this.hunterSprite.scale.set(1.4, 1.4, 1);
+            this.hunterSprite.visible = false;
+            scene.add(this.hunterSprite);
+          }
+          this.hunterSprite.material.map = getBotTexture(this.hunterBot) || null;
+          this.hunterSprite.material.needsUpdate = true;
+        } else if (this.hunterSprite) {
+          this.hunterSprite.visible = false;
+        }
+      }
+
       applyState(s) {
         if (!finite(s.x) || !finite(s.y) || !finite(s.z)) return;
         this.target.set(s.x, s.y, s.z);
@@ -15168,8 +15261,9 @@ _buildVenatorHangar() {
 
       update(dt) {
         const visible = this.hasState && this.alive;
-        this.rig.root.visible = visible;
+        this.rig.root.visible = visible && !this.hunterBot;
         this.sprite.visible = visible;
+        if (this.hunterSprite) this.hunterSprite.visible = visible && Boolean(this.hunterBot);
         if (!visible) {
           this.shadow.visible = false;
           return;
@@ -15200,6 +15294,7 @@ _buildVenatorHangar() {
           holdingShotgun: this.holdingShotgun,
         });
         this.sprite.position.set(this.pos.x, this.pos.y + 2.25, this.pos.z);
+        if (this.hunterSprite && this.hunterSprite.visible) this.hunterSprite.position.set(this.pos.x, this.pos.y + 1.02, this.pos.z);
 
         const shadowY = physics.getGroundHeightBelow(this.pos.x, this.pos.z, this.pos.y + 0.35, 0.12);
         if (shadowY > -20) {
@@ -15217,6 +15312,7 @@ _buildVenatorHangar() {
         scene.remove(this.rig.root);
         scene.remove(this.shadow);
         scene.remove(this.sprite);
+        if (this.hunterSprite) scene.remove(this.hunterSprite);
         this.rig.root.traverse((o) => {
           if (o.isMesh) {
             if (o.geometry) o.geometry.dispose();
@@ -15359,6 +15455,7 @@ _buildVenatorHangar() {
           tex.colorSpace = THREE.SRGBColorSpace;
           botTexCache.set(id, tex);
           applyLocalCosmetics();
+          if (HUNTER.active && HUNTER.bot === id) applyHunterRoles();
           for (const r of NET.remotes.values()) {
             if (r.cosmetics && r.cosmetics.shirt === id) r.applyCosmetics(r.cosmetics);
           }
@@ -15929,6 +16026,11 @@ _buildVenatorHangar() {
     // The distance-to-volume curve is unchanged; it is fed this bot's distance.
     const CHASE_SONG_HYSTERESIS_M = 4;
     const selectChaseSong = (viewPos, primaryDist) => {
+      if (HUNTER.active) {
+        // The hunter IS the bot: their face's track, swelling as they close in.
+        if (HUNTER.bot) ensureChaseTrack(MediaLibrary.chaseTrackForFace(HUNTER.bot));
+        return iAmHunter() ? 16 : hunterDistanceTo(viewPos);
+      }
       let bestBot = null;
       let bestDist = Infinity;
       const consider = (bot) => {
@@ -15971,6 +16073,104 @@ _buildVenatorHangar() {
       return songDist;
     };
 
+    // ===== PLAY AS A BOT — the hunter is a player, not an AI =====
+    let localHunterSprite = null;
+    const syncLocalHunterSprite = () => {
+      if (iAmHunter() && HUNTER.bot) {
+        if (!localHunterSprite) {
+          localHunterSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+          localHunterSprite.scale.set(1.4, 1.4, 1);
+          localHunterSprite.visible = false;
+          scene.add(localHunterSprite);
+        }
+        localHunterSprite.material.map = getBotTexture(HUNTER.bot) || null;
+        localHunterSprite.material.needsUpdate = true;
+      } else if (localHunterSprite) {
+        localHunterSprite.visible = false;
+      }
+    };
+
+    const applyHunterRoles = () => {
+      for (const r of NET.remotes.values()) {
+        r.setHunterVisual(HUNTER.active && r.id === HUNTER.id ? HUNTER.bot : null);
+      }
+      if (iAmHunter()) {
+        humanRig.root.visible = false;
+        controller.hunterSpeed = BOT_PRESETS.nightmare.speed;
+      } else {
+        if (!NET.spectating) humanRig.root.visible = true;
+        controller.hunterSpeed = 0;
+      }
+      syncLocalHunterSprite();
+    };
+
+    const clearHunter = () => {
+      HUNTER.active = false;
+      HUNTER.id = null;
+      HUNTER.bot = null;
+      HUNTER.warned = false;
+      applyHunterRoles();
+    };
+
+    const rollHunter = () => {
+      if (NET.mode === 'guest') { applyHunterRoles(); return; }
+      HUNTER.active = false;
+      HUNTER.id = null;
+      HUNTER.bot = null;
+      HUNTER.warned = false;
+      if (hunterModeOn) {
+        const ids = [...NET.players.keys()];
+        if (ids.length >= 2) {
+          HUNTER.active = true;
+          HUNTER.id = ids[(Math.random() * ids.length) | 0];
+          HUNTER.bot = chaser.faceId || (MediaLibrary.bots[0] && MediaLibrary.bots[0].id) || null;
+        } else {
+          showBanner('Play as a Bot needs 2+ players — normal round', 2800, true);
+        }
+      }
+      applyHunterRoles();
+    };
+
+    const updateHunterVisuals = () => {
+      if (!localHunterSprite) return;
+      const show = iAmHunter() && !NET.spectating && (gamePhase === 'ACTIVE' || gamePhase === 'COUNTDOWN');
+      localHunterSprite.visible = show;
+      if (show) localHunterSprite.position.set(controller.position.x, controller.position.y + 1.02, controller.position.z);
+    };
+
+    const hunterDistanceTo = (pos) => {
+      if (!HUNTER.active || iAmHunter()) return Infinity;
+      const r = NET.remotes.get(HUNTER.id);
+      return r && r.hasState ? r.target.distanceTo(pos) : Infinity;
+    };
+
+    const hunterCatchCheck = (targets) => {
+      let hPos = null;
+      if (HUNTER.id === NET.myId) hPos = controller.position;
+      else {
+        const r = NET.remotes.get(HUNTER.id);
+        if (r && r.hasState) hPos = r.target;
+      }
+      if (!hPos) return;
+      for (const t of targets) {
+        if (t.id === HUNTER.id) continue;
+        if (t.pos.distanceTo(hPos) < 1.15) markCaught(t.id);
+      }
+    };
+
+    const endHunterRound = (winner) => {
+      if (isGameOver) return;
+      if (NET.mode === 'host') {
+        broadcast({ t: 'ev', k: 'hunter_end', w: winner });
+        broadcastLobby();
+      }
+      const iHunter = iAmHunter();
+      const heading = winner === 'survivors'
+        ? (iHunter ? 'The Survivors Escaped' : 'Survivors Win!')
+        : (iHunter ? 'You Caught Everyone!' : 'The Hunter Got Everyone');
+      triggerGameOver(true, { heading, skipRecord: iHunter });
+    };
+
     const onPlayerCaught = (id) => {
       const p = NET.players.get(id);
       if (p) p.alive = false;
@@ -15999,6 +16199,11 @@ _buildVenatorHangar() {
 
     const checkRoundOver = () => {
       if (NET.mode !== 'host' || gamePhase !== 'ACTIVE') return;
+      if (HUNTER.active) {
+        for (const [pid, p] of NET.players) if (p.alive && pid !== HUNTER.id) return;
+        endHunterRound('hunter');
+        return;
+      }
       for (const p of NET.players.values()) if (p.alive) return;
       broadcast({ t: 'ev', k: 'round_over', st: r2(survivalTime) });
       showRoundOver();
@@ -16063,7 +16268,7 @@ _buildVenatorHangar() {
     const hostPowerUpNet = (targets) => ({
       role: 'host',
       localId: NET.myId,
-      others: targets ? targets.filter((t) => t.id !== NET.myId) : [],
+      others: targets ? targets.filter((t) => t.id !== NET.myId && !(HUNTER.active && t.id === HUNTER.id)) : [],
       onClaim: (spawnIdx, type, byId) => {
         broadcast({ t: 'ev', k: 'pu_claim', idx: spawnIdx, ty: type, by: byId });
       },
@@ -16556,7 +16761,23 @@ _buildVenatorHangar() {
     const guestOnEvent = (msg) => {
       switch (msg.k) {
         case 'countdown':
+          HUNTER.active = typeof msg.hunter === 'string';
+          HUNTER.id = HUNTER.active ? msg.hunter : null;
+          HUNTER.bot = HUNTER.active ? (msg.hbot || null) : null;
+          HUNTER.warned = false;
           beginStartCountdown(true);
+          break;
+        case 'hunter_spawn':
+          if (msg.id === NET.myId && finite(msg.x) && finite(msg.y) && finite(msg.z)) {
+            controller.position.set(msg.x, msg.y, msg.z);
+            controller.velocity.set(0, 0, 0);
+          }
+          break;
+        case 'hunter_warn':
+          showBanner('1:00 left — survive!', 2400, true);
+          break;
+        case 'hunter_end':
+          if (typeof msg.w === 'string') endHunterRound(msg.w);
           break;
         case 'active':
           activateRound();
@@ -16759,7 +16980,7 @@ _buildVenatorHangar() {
         const spectating = NET.spectating;
 
         // Escalating Dread: primary Nextbot gains +1% speed additively every 10s; secondary silent bots spawn every 60s
-        if (botSpawned && BOT_CONFIG.active && !isGuest) {
+        if (botSpawned && BOT_CONFIG.active && !isGuest && !HUNTER.active) {
           chaser.speedMultiplier = 1.0 + Math.floor(survivalTime / 10) * 0.01;
           const dreadMinute = Math.floor(survivalTime / 60);
           if (dreadMinute > lastDreadMinute) {
@@ -16802,7 +17023,7 @@ _buildVenatorHangar() {
         const subDt = dt / SUBSTEPS;
         for (let i = 0; i < SUBSTEPS; i++) {
           if (!spectating) controller.stepPhysics(subDt);
-          if (botSpawned && !isGuest) {
+          if (botSpawned && !isGuest && !HUNTER.active) {
             if (isHost) {
               if (!chaser._dead && chaser._huntTarget) chaser.stepPhysics(subDt, chaser._huntTarget.pos, chaser._huntTarget.vel);
               for (const sec of secondaryChasers) {
@@ -16818,7 +17039,7 @@ _buildVenatorHangar() {
             }
           }
         }
-        if (isGuest) guestStepBots(dt);
+        if (isGuest && !HUNTER.active) guestStepBots(dt);
 
         if (!spectating) controller.updateVisuals(dt);
         buffFx.update(
@@ -16828,16 +17049,17 @@ _buildVenatorHangar() {
           !spectating && !inMainMenu
         );
         if (!isHost && !isGuest) {
-          powerUps.update(dt, elapsed, controller.position, controller, showBanner);
-          shotgun.update(dt, elapsed, controller.position, null, botSpawned);
+          powerUps.update(dt, elapsed, iAmHunter() ? null : controller.position, controller, showBanner);
+          shotgun.update(dt, elapsed, controller.position, null, botSpawned && !HUNTER.active);
         } else if (isHost) {
-          powerUps.update(dt, elapsed, spectating ? null : controller.position, controller, showBanner, hostPowerUpNet(hostTargets));
-          shotgun.update(dt, elapsed, spectating ? null : controller.position, hostShotgunNet(hostTargets), botSpawned);
+          powerUps.update(dt, elapsed, spectating || iAmHunter() ? null : controller.position, controller, showBanner, hostPowerUpNet(hostTargets));
+          shotgun.update(dt, elapsed, spectating ? null : controller.position, hostShotgunNet(hostTargets), botSpawned && !HUNTER.active);
         } else {
-          powerUps.update(dt, elapsed, spectating ? null : controller.position, controller, showBanner, GUEST_POWERUP_NET);
+          powerUps.update(dt, elapsed, spectating || iAmHunter() ? null : controller.position, controller, showBanner, GUEST_POWERUP_NET);
           shotgun.update(dt, elapsed, spectating ? null : controller.position, GUEST_SHOTGUN_NET, false);
         }
         if (isHost || isGuest) updateRemotePlayers(dt);
+        updateHunterVisuals();
         updateCosmeticFX(dt);
 
         const viewPos = (isHost || isGuest) ? getViewPos() : controller.position;
@@ -16852,10 +17074,10 @@ _buildVenatorHangar() {
         updateShotgunHud();
         updateGoldenImmunityHud();
         const primaryPathTarget = isHost && chaser._huntTarget ? chaser._huntTarget.pos : controller.position;
-        if (!chaser._dead) chaser.updateVisuals(dt, primaryPathTarget, camera.position, botSpawned);
+        if (!chaser._dead) chaser.updateVisuals(dt, primaryPathTarget, camera.position, botSpawned && !HUNTER.active);
         for (const sec of secondaryChasers) {
           const secPathTarget = isHost && sec._huntTarget ? sec._huntTarget.pos : controller.position;
-          sec.updateVisuals(dt, secPathTarget, camera.position, botSpawned);
+          sec.updateVisuals(dt, secPathTarget, camera.position, botSpawned && !HUNTER.active);
         }
         let motionT = 0;
         if (gamePhase === 'ACTIVE') {
@@ -16879,7 +17101,12 @@ _buildVenatorHangar() {
             if (d < closestDist) closestDist = d;
           }
         }
-        const botDist = closestDist < Infinity ? closestDist : primaryDist;
+        let botDist = closestDist < Infinity ? closestDist : primaryDist;
+        if (HUNTER.active) {
+          // Danger reads off the hunter, not the dormant AI chaser.
+          closestDist = hunterDistanceTo(viewPos);
+          botDist = closestDist;
+        }
 
         if (!isHost && !isGuest) {
           if (botSpawned && BOT_CONFIG.active && chaser.graceTimer <= 0) {
@@ -16890,11 +17117,19 @@ _buildVenatorHangar() {
               triggerGameOver();
             }
           }
-        } else if (isHost && botSpawned && chaser.graceTimer <= 0) {
+        } else if (isHost && botSpawned && (HUNTER.active || chaser.graceTimer <= 0)) {
           // Host-authoritative catch check for every living player
           survivalTime += dt;
-          recordBest(survivalTime);
-          if (!goldenImmunityActive()) {
+          if (!iAmHunter()) recordBest(survivalTime);
+          if (HUNTER.active) {
+            hunterCatchCheck(hostTargets);
+            if (!HUNTER.warned && survivalTime >= HUNTER_WIN_TIME - 60) {
+              HUNTER.warned = true;
+              broadcast({ t: 'ev', k: 'hunter_warn' });
+              showBanner('1:00 left — survive!', 2400, true);
+            }
+            if (survivalTime >= HUNTER_WIN_TIME) endHunterRound('survivors');
+          } else if (!goldenImmunityActive()) {
             for (const t of hostTargets) {
               if (closestActiveBotDist(t.pos) < 1.15) markCaught(t.id);
             }
@@ -16905,7 +17140,7 @@ _buildVenatorHangar() {
         // n points (1, then 2, then 3...), so longer runs pay out faster.
         {
           const effDiff = isGuest ? NET.lobbyDiff : difficultyId;
-          if (effDiff === 'freaky' && gamePhase === 'ACTIVE' && !isGameOver) {
+          if (effDiff === 'freaky' && gamePhase === 'ACTIVE' && !isGameOver && !iAmHunter()) {
             const mins = Math.floor(survivalTime / 60);
             while (progBanked < mins) {
               progBanked += 1;
