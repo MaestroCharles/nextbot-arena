@@ -1871,19 +1871,21 @@
       }
     }
   
-    .char-panel { margin: 10px auto 0; padding: 10px 12px; background: rgba(10, 12, 20, 0.72); border: 1px solid rgba(212, 164, 84, 0.35); border-radius: 10px; color: #e8e4d8; max-width: 430px; }
-    .char-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-    .char-title { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 12px; color: #d4a454; }
-    .char-points { font-size: 12px; color: #f5c542; font-weight: 700; }
-    .char-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
-    .char-stat { flex: 1 1 auto; text-align: left; }
-    .char-lvl { color: #a7f3d0; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .char-up { background: #243b53; color: #fff; border: 1px solid #d4a454; border-radius: 6px; padding: 2px 8px; cursor: pointer; font-size: 12px; white-space: nowrap; }
-    .char-up:disabled { opacity: 0.4; cursor: default; }
-    .char-respec { margin-top: 6px; background: transparent; color: #d4a454; border: 1px solid rgba(212, 164, 84, 0.6); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
-    .char-respec:disabled { opacity: 0.4; cursor: default; }
-    .char-note { font-size: 11px; color: #9aa3ad; margin: 6px 0 2px; text-align: left; }
-    .char-select { flex: 0 1 215px; background: #141a26; color: #e8e4d8; border: 1px solid rgba(212, 164, 84, 0.4); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+    .menu-char-screen { max-width: min(340px, 100%); }
+    .char-points-line { font-family: var(--font-title); font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: #8b8276; }
+    .char-points-line #char-points { color: #f0e8dc; font-weight: 700; }
+    .char-row { display: flex; align-items: center; gap: 10px; font-family: var(--font-body); }
+    .char-stat { flex: 1 1 auto; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #8b8276; }
+    .char-lvl { font-size: 12px; letter-spacing: 0.06em; color: #e4dcd0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .char-up { padding: 7px 12px; border-radius: 1px; border: 1px solid rgba(168, 156, 138, 0.3); border-left: 3px solid rgba(185, 28, 28, 0.7); background: rgba(10, 10, 13, 0.9); color: #f0e8dc; font-family: var(--font-title); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; white-space: nowrap; transition: background 0.18s ease, border-color 0.18s ease; }
+    .char-up:hover:not(:disabled) { background: rgba(74, 12, 15, 0.78); border-color: #ef4444; }
+    .char-up:disabled { opacity: 0.38; cursor: default; }
+    .char-respec { align-self: flex-start; padding: 7px 14px; border-radius: 1px; border: 1px solid rgba(168, 156, 138, 0.26); border-left: 3px solid rgba(168, 156, 138, 0.45); background: rgba(12, 12, 15, 0.82); color: #a89f92; font-family: var(--font-title); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer; }
+    .char-respec:hover:not(:disabled) { color: #e4dcd0; border-color: rgba(185, 28, 28, 0.55); }
+    .char-respec:disabled { opacity: 0.38; cursor: default; }
+    .char-note { font-family: var(--font-body); font-size: 11px; line-height: 1.55; color: #8b8276; margin: 0; }
+    .char-select { flex: 0 1 185px; min-width: 0; padding: 8px 10px; border-radius: 1px; border: 1px solid rgba(168, 156, 138, 0.3); border-left: 3px solid rgba(185, 28, 28, 0.7); background: rgba(10, 10, 13, 0.9); color: #f0e8dc; font-family: var(--font-body); font-size: 13px; letter-spacing: 0.04em; outline: none; cursor: pointer; }
+    .char-select:focus { border-color: #dc2626; }
 </style>
 </head>
 <body class="in-main-menu">
@@ -1908,6 +1910,10 @@
         <button class="btn-menu-primary" id="btn-solo" type="button">Solo</button>
         <button class="btn-menu-primary" id="btn-host-room" type="button">Host Room</button>
         <button class="btn-menu-secondary" id="btn-join-room" type="button">Join Room</button>
+        <button class="btn-menu-secondary btn-brainrot" id="btn-character" type="button">
+          <span>Character</span>
+          <span class="brainrot-state" id="char-btn-points">0 pts</span>
+        </button>
         <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
           <span>Supreme Brainrot Mode</span>
           <span class="brainrot-state" id="brainrot-state">Off</span>
@@ -1934,6 +1940,45 @@
         <p class="menu-bot-hint">The first one uses this face. Each one after gets its own.</p>
         <div class="bot-pick-grid" id="bot-pick-grid" role="group" aria-label="Nextbot faces"></div>
         <button class="btn-menu-secondary" id="btn-bot-pick-back" type="button">Back</button>
+      </div>
+      <div class="menu-actions menu-char-screen" id="menu-char-screen" hidden>
+        <div class="menu-net-title">Character</div>
+        <div class="char-points-line"><span id="char-points">0</span> Progression Points</div>
+        <div class="char-row">
+          <span class="char-stat">Run Speed</span>
+          <span class="char-lvl" id="lvl-speed">Lv 0/10 (+0%)</span>
+          <button class="char-up" id="up-speed" type="button">Upgrade · <span id="cost-speed">3 pts</span></button>
+        </div>
+        <div class="char-row">
+          <span class="char-stat">Jump Height</span>
+          <span class="char-lvl" id="lvl-jump">Lv 0/10 (+0%)</span>
+          <button class="char-up" id="up-jump" type="button">Upgrade · <span id="cost-jump">3 pts</span></button>
+        </div>
+        <div class="char-row">
+          <span class="char-stat">Power-Up Effectiveness</span>
+          <span class="char-lvl" id="lvl-power">Lv 0/10 (+0%)</span>
+          <button class="char-up" id="up-power" type="button">Upgrade · <span id="cost-power">3 pts</span></button>
+        </div>
+        <button class="char-respec" id="char-respec" type="button">Respec (free)</button>
+        <p class="char-note">Points are earned on Freaky Mode only: +1 at 1 min survived, +2 at 2 min, +3 at 3 min, and so on. Each level = +5%.</p>
+        <div class="char-row">
+          <span class="char-stat">Cape</span>
+          <select class="char-select" id="cos-cape"></select>
+        </div>
+        <div class="char-row">
+          <span class="char-stat">Hat</span>
+          <select class="char-select" id="cos-hat"></select>
+        </div>
+        <div class="char-row">
+          <span class="char-stat">Trail</span>
+          <select class="char-select" id="cos-trail"></select>
+        </div>
+        <div class="char-row">
+          <span class="char-stat">Shirt</span>
+          <select class="char-select" id="cos-shirt"></select>
+        </div>
+        <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
+        <button class="btn-menu-secondary" id="btn-char-back" type="button">Back</button>
       </div>
           <div class="menu-actions menu-dev-screen" id="tuning-drawer" hidden>
         <div class="drawer-header">
@@ -2122,46 +2167,6 @@
       <button class="map-btn" type="button" data-map="skatepark" aria-pressed="false">Super Skate Park</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
-    <div class="char-panel" id="char-panel">
-      <div class="char-head">
-        <span class="char-title">Character</span>
-        <span class="char-points"><span id="char-points">0</span> Progression Points</span>
-      </div>
-      <div class="char-row">
-        <span class="char-stat">Run Speed</span>
-        <span class="char-lvl" id="lvl-speed">Lv 0/10 (+0%)</span>
-        <button class="char-up" id="up-speed" type="button">Upgrade · <span id="cost-speed">3 pts</span></button>
-      </div>
-      <div class="char-row">
-        <span class="char-stat">Jump Height</span>
-        <span class="char-lvl" id="lvl-jump">Lv 0/10 (+0%)</span>
-        <button class="char-up" id="up-jump" type="button">Upgrade · <span id="cost-jump">3 pts</span></button>
-      </div>
-      <div class="char-row">
-        <span class="char-stat">Power-Up Effectiveness</span>
-        <span class="char-lvl" id="lvl-power">Lv 0/10 (+0%)</span>
-        <button class="char-up" id="up-power" type="button">Upgrade · <span id="cost-power">3 pts</span></button>
-      </div>
-      <button class="char-respec" id="char-respec" type="button">Respec (free)</button>
-      <p class="char-note">Points are earned on Freaky Mode only: +1 at 1 min survived, +2 at 2 min, +3 at 3 min, and so on. Each level = +5%.</p>
-      <div class="char-row">
-        <span class="char-stat">Cape</span>
-        <select class="char-select" id="cos-cape"></select>
-      </div>
-      <div class="char-row">
-        <span class="char-stat">Hat</span>
-        <select class="char-select" id="cos-hat"></select>
-      </div>
-      <div class="char-row">
-        <span class="char-stat">Trail</span>
-        <select class="char-select" id="cos-trail"></select>
-      </div>
-      <div class="char-row">
-        <span class="char-stat">Shirt</span>
-        <select class="char-select" id="cos-shirt"></select>
-      </div>
-      <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
-    </div>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
   </div>
 
@@ -13227,6 +13232,7 @@ _buildSuperSkatePark() {
     const botPickThumb = document.getElementById('bot-pick-thumb');
     const botPickLabel = document.getElementById('bot-pick-label');
     const menuBotScreen = document.getElementById('menu-bot-screen');
+    const menuCharScreen = document.getElementById('menu-char-screen');
     const botPickGrid = document.getElementById('bot-pick-grid');
     const btnBotPickBack = document.getElementById('btn-bot-pick-back');
     const menuBotNote = document.getElementById('menu-bot-note');
@@ -13322,16 +13328,19 @@ _buildSuperSkatePark() {
       const isNet = which === 'host' || which === 'join';
       const isBots = which === 'bots';
       const isDev = which === 'dev';
-      menuActionsMain.hidden = isNet || isBots || isDev;
+      const isChar = which === 'char';
+      menuActionsMain.hidden = isNet || isBots || isDev || isChar;
       menuNetPanel.hidden = !isNet;
       if (menuBotScreen) menuBotScreen.hidden = !isBots;
+      if (menuCharScreen) menuCharScreen.hidden = !isChar;
       if (drawer) drawer.hidden = !isDev;
       if (btnOpenBotPick) {
-        btnOpenBotPick.hidden = isBots || isDev;
+        btnOpenBotPick.hidden = isBots || isDev || isChar;
         btnOpenBotPick.disabled = which === 'join';
       }
       if (menuBotNote) menuBotNote.hidden = which !== 'join';
       mainMenuOverlay.classList.toggle('choosing', isBots);
+      if (isChar) { refreshCharMenu(); return; }
       if (isBots || isDev) return;
       if (!isNet) return;
       menuNetMode = which;
@@ -13398,6 +13407,22 @@ _buildSuperSkatePark() {
     }
     if (btnDevBack) {
       btnDevBack.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showMenuPanel('main');
+      });
+    }
+
+    const btnCharacter = document.getElementById('btn-character');
+    const btnCharBack = document.getElementById('btn-char-back');
+    if (btnCharacter) {
+      btnCharacter.addEventListener('click', (e) => {
+        e.stopPropagation();
+        chaseAudio.unlock();
+        showMenuPanel('char');
+      });
+    }
+    if (btnCharBack) {
+      btnCharBack.addEventListener('click', (e) => {
         e.stopPropagation();
         showMenuPanel('main');
       });
@@ -14338,6 +14363,8 @@ _buildSuperSkatePark() {
       COSMETICS.validate();
       const pts = document.getElementById('char-points');
       if (pts) pts.textContent = `${PROG.points}`;
+      const cbp = document.getElementById('char-btn-points');
+      if (cbp) cbp.textContent = `${PROG.points} pts`;
       for (const stat of ['speed', 'jump', 'power']) {
         const lvl = PROG.levels[stat];
         const lvlEl = document.getElementById(`lvl-${stat}`);
