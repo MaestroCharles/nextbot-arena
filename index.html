@@ -3142,19 +3142,28 @@
       }
 
       setShirt(tex, texId) {
-        if (!this.tunicMat) return;
+        // The shirt graphic is ONE whole image on a print panel fitted to
+        // the front of the chest — like a graphic tee — instead of a
+        // texture smeared across the separate torso pieces.
         if (tex) {
-          if (!this._shirtOn) { this._preShirtHex = this.tunicMat.color.getHex(); this._shirtOn = true; }
-          this.tunicMat.map = tex;
-          this.tunicMat.color.setHex(0xffffff);
+          if (!this._shirtMesh) {
+            this._shirtMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.42, 0.52),
+              new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.0, transparent: true })
+            );
+            this._shirtMesh.position.set(0, 0, 0.148);
+            this.chest.add(this._shirtMesh);
+          }
+          this._shirtMesh.material.map = tex;
+          this._shirtMesh.material.needsUpdate = true;
+          this._shirtMesh.visible = true;
           this._shirtTexId = texId || null;
-        } else if (this._shirtOn) {
-          this.tunicMat.map = null;
-          this.tunicMat.color.setHex(this._preShirtHex != null ? this._preShirtHex : 0x243b53);
-          this._shirtOn = false;
+        } else if (this._shirtMesh) {
+          this._shirtMesh.visible = false;
+          this._shirtMesh.material.map = null;
+          this._shirtMesh.material.needsUpdate = true;
           this._shirtTexId = null;
         }
-        this.tunicMat.needsUpdate = true;
       }
 
       applyCosmetics(cos, shirtTex) {
