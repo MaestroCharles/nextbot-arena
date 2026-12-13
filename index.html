@@ -1886,6 +1886,9 @@
     .char-note { font-family: var(--font-body); font-size: 11px; line-height: 1.55; color: #8b8276; margin: 0; }
     .char-select { flex: 0 1 185px; min-width: 0; padding: 8px 10px; border-radius: 1px; border: 1px solid rgba(168, 156, 138, 0.3); border-left: 3px solid rgba(185, 28, 28, 0.7); background: rgba(10, 10, 13, 0.9); color: #f0e8dc; font-family: var(--font-body); font-size: 13px; letter-spacing: 0.04em; outline: none; cursor: pointer; }
     .char-select:focus { border-color: #dc2626; }
+
+    #char-preview-canvas { position: absolute; top: 0; right: 0; width: 55%; height: 100%; display: none; pointer-events: none; }
+    @media (max-width: 680px) { #char-preview-canvas { display: none !important; } }
 </style>
 </head>
 <body class="in-main-menu">
@@ -1893,6 +1896,7 @@
   <div id="main-menu-overlay" role="dialog" aria-modal="true" aria-label="Main Menu">
     <canvas id="menu-bg-canvas"></canvas>
     <div class="menu-vignette"></div>
+    <canvas id="char-preview-canvas"></canvas>
     <div class="menu-content">
       <div class="menu-eyebrow">Survival Parkour</div>
       <h1 class="menu-title">Nextbot<br/>Arena</h1>
@@ -1978,6 +1982,20 @@
           <select class="char-select" id="cos-shirt"></select>
         </div>
         <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
+        <div class="menu-net-title">Map</div>
+    <div class="map-picker" id="map-picker" role="group" aria-label="Map">
+      <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
+      <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
+      <button class="map-btn" type="button" data-map="cathedral" aria-pressed="false">Shattered Cathedral</button>
+      <button class="map-btn" type="button" data-map="hollow" aria-pressed="false">Hollow Lane</button>
+      <button class="map-btn" type="button" data-map="backrooms" aria-pressed="false">The Backrooms</button>
+      <button class="map-btn" type="button" data-map="garage" aria-pressed="false">Parking Garage</button>
+      <button class="map-btn" type="button" data-map="skatepark" aria-pressed="false">Super Skate Park</button>
+      <button class="map-btn" type="button" data-map="base" aria-pressed="false">Military Base</button>
+      <button class="map-btn" type="button" data-map="hospital" aria-pressed="false">Hospital</button>
+      <button class="map-btn" type="button" data-map="colosseum" aria-pressed="false">Colosseum</button>
+    </div>
+    <p class="diff-note" id="map-note" hidden>Host picks the map</p>
         <button class="btn-menu-secondary" id="btn-char-back" type="button">Back</button>
       </div>
           <div class="menu-actions menu-dev-screen" id="tuning-drawer" hidden>
@@ -2157,19 +2175,6 @@
       <button class="diff-btn" type="button" data-diff="freaky" aria-pressed="false">Freaky Mode</button>
     </div>
     <p class="diff-note" id="diff-note" hidden>Host picks difficulty</p>
-    <div class="map-picker" id="map-picker" role="group" aria-label="Map">
-      <button class="map-btn is-on" type="button" data-map="random" aria-pressed="true">Random</button>
-      <button class="map-btn" type="button" data-map="castle" aria-pressed="false">Haunted Castle</button>
-      <button class="map-btn" type="button" data-map="cathedral" aria-pressed="false">Shattered Cathedral</button>
-      <button class="map-btn" type="button" data-map="hollow" aria-pressed="false">Hollow Lane</button>
-      <button class="map-btn" type="button" data-map="backrooms" aria-pressed="false">The Backrooms</button>
-      <button class="map-btn" type="button" data-map="garage" aria-pressed="false">Parking Garage</button>
-      <button class="map-btn" type="button" data-map="skatepark" aria-pressed="false">Super Skate Park</button>
-      <button class="map-btn" type="button" data-map="base" aria-pressed="false">Military Base</button>
-      <button class="map-btn" type="button" data-map="hospital" aria-pressed="false">Hospital</button>
-      <button class="map-btn" type="button" data-map="colosseum" aria-pressed="false">Colosseum</button>
-    </div>
-    <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
   </div>
 
@@ -14052,7 +14057,8 @@ _buildColosseum() {
       }
       if (menuBotNote) menuBotNote.hidden = which !== 'join';
       mainMenuOverlay.classList.toggle('choosing', isBots);
-      if (isChar) { refreshCharMenu(); return; }
+      if (isChar) { refreshCharMenu(); startCharPreview(); return; }
+      stopCharPreview();
       if (isBots || isDev) return;
       if (!isNet) return;
       menuNetMode = which;
@@ -15014,10 +15020,85 @@ _buildColosseum() {
       return null;
     };
 
+    // ===== CHARACTER PREVIEW — a live 3D turntable of your survivor that
+    // replaces the 2D running-guy menu background while the Character
+    // screen is open, so you can see your equipped flexes. =====
+    const charPreviewCanvas = document.getElementById('char-preview-canvas');
+    let previewRig = null;
+    let previewRenderer = null;
+    let previewScene = null;
+    let previewCamera = null;
+    let previewAnimId = null;
+    let previewLastTs = 0;
+    let previewTime = 0;
+    const ensureCharPreview = () => {
+      if (previewRig || !charPreviewCanvas) return;
+      try {
+        previewRenderer = new THREE.WebGLRenderer({ canvas: charPreviewCanvas, alpha: true, antialias: true });
+      } catch (_) { return; }
+      previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      previewScene = new THREE.Scene();
+      previewScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a1410, 0.95));
+      const key = new THREE.DirectionalLight(0xfff1d6, 1.6);
+      key.position.set(2.5, 4, 3);
+      previewScene.add(key);
+      const rim = new THREE.DirectionalLight(0xdc2626, 0.8);
+      rim.position.set(-3, 2, -2.5);
+      previewScene.add(rim);
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.55, 32),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 })
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.01;
+      previewScene.add(disc);
+      previewRig = new HumanRig('player');
+      previewScene.add(previewRig.root);
+      previewCamera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
+      previewCamera.position.set(0.9, 1.3, 2.6);
+      previewCamera.lookAt(0, 0.95, 0);
+      applyLocalCosmetics();
+    };
+    const sizeCharPreview = () => {
+      if (!previewRenderer || !previewCamera || !charPreviewCanvas) return;
+      const w = charPreviewCanvas.clientWidth;
+      const h = charPreviewCanvas.clientHeight;
+      if (!w || !h) return;
+      if (charPreviewCanvas.width !== Math.floor(w * Math.min(window.devicePixelRatio || 1, 2))) {
+        previewRenderer.setSize(w, h, false);
+        previewCamera.aspect = w / h;
+        previewCamera.updateProjectionMatrix();
+      }
+    };
+    const drawCharPreview = (ts) => {
+      if (!previewRig || !menuCharScreen || menuCharScreen.hidden || !inMainMenu) { previewAnimId = null; return; }
+      previewAnimId = requestAnimationFrame(drawCharPreview);
+      const dt = previewLastTs ? Math.min(0.05, (ts - previewLastTs) * 0.001) : 0.016;
+      previewLastTs = ts;
+      previewTime += dt;
+      sizeCharPreview();
+      previewRig.root.rotation.y = previewTime * 0.5;
+      previewRig.update(dt, { horizSpeed: 3.4, vertSpeed: 0, grounded: true, sprinting: false, angularVel: 0, dancing: false, holdingShotgun: false });
+      previewRenderer.render(previewScene, previewCamera);
+    };
+    const startCharPreview = () => {
+      ensureCharPreview();
+      if (!previewRig || !charPreviewCanvas) return;
+      if (menuCanvas) menuCanvas.style.opacity = '0';
+      charPreviewCanvas.style.display = 'block';
+      sizeCharPreview();
+      if (!previewAnimId) { previewLastTs = 0; previewAnimId = requestAnimationFrame(drawCharPreview); }
+    };
+    const stopCharPreview = () => {
+      if (charPreviewCanvas) charPreviewCanvas.style.display = 'none';
+      if (menuCanvas) menuCanvas.style.opacity = '';
+    };
+
     const applyLocalCosmetics = () => {
       COSMETICS.validate();
       const eq = COSMETICS.equipped;
       humanRig.applyCosmetics(eq, eq.shirt ? getBotTexture(eq.shirt) : null);
+      if (previewRig) previewRig.applyCosmetics(eq, eq.shirt ? getBotTexture(eq.shirt) : null);
     };
 
     const announceProgression = () => {
