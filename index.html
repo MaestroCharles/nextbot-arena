@@ -2165,6 +2165,9 @@
       <button class="map-btn" type="button" data-map="backrooms" aria-pressed="false">The Backrooms</button>
       <button class="map-btn" type="button" data-map="garage" aria-pressed="false">Parking Garage</button>
       <button class="map-btn" type="button" data-map="skatepark" aria-pressed="false">Super Skate Park</button>
+      <button class="map-btn" type="button" data-map="base" aria-pressed="false">Military Base</button>
+      <button class="map-btn" type="button" data-map="hospital" aria-pressed="false">Hospital</button>
+      <button class="map-btn" type="button" data-map="colosseum" aria-pressed="false">Colosseum</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
@@ -2530,7 +2533,7 @@
     };
 
 
-    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark'];
+    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -6969,12 +6972,700 @@ _buildSuperSkatePark() {
     });
   }
 
+_buildMilitaryBase() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Tactical Tarmac, Bunker Concrete & Missile Textures ──
+    const makeTex = (w, h, rx, ry, drawFn) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const tarmacTex = makeTex(512, 512, 16, 16, (g, w, h) => {
+      g.fillStyle = '#2d3136';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4000; i++) {
+        const v = 36 + ((i * 29) % 24);
+        g.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+        g.fillRect((i * 83) % w, (i * 139) % h, 2, 2);
+      }
+      g.strokeStyle = 'rgba(218,170,38,0.65)';
+      g.lineWidth = 6;
+      g.strokeRect(18, 18, w - 36, h - 36);
+    });
+
+    const bunkerTex = makeTex(512, 512, 6, 2, (g, w, h) => {
+      g.fillStyle = '#4e5548';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 64) {
+        g.fillStyle = y % 128 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.07)';
+        g.fillRect(0, y, w, 64);
+        g.fillStyle = 'rgba(22,26,20,0.45)';
+        g.fillRect(0, y, w, 3);
+      }
+      const by = h - 72;
+      g.fillStyle = '#d9a426';
+      g.fillRect(0, by, w, 30);
+      g.fillStyle = '#1b1d1a';
+      for (let x = -40; x < w + 40; x += 48) {
+        g.beginPath();
+        g.moveTo(x, by); g.lineTo(x + 22, by);
+        g.lineTo(x + 6, by + 30); g.lineTo(x - 16, by + 30);
+        g.closePath(); g.fill();
+      }
+    });
+
+    const missileTex = makeTex(256, 256, 2, 1, (g, w, h) => {
+      g.fillStyle = '#d8dcd6';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#536148';
+      g.fillRect(0, 0, w, 68);
+      g.fillStyle = '#c42b23';
+      g.fillRect(0, 82, w, 28);
+      g.fillStyle = '#252924';
+      g.fillRect(0, 114, w, 10);
+      g.strokeStyle = 'rgba(40,44,40,0.35)';
+      g.lineWidth = 2;
+      g.strokeRect(2, 2, w - 4, h - 4);
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat   = makeMat({ map: tarmacTex, roughness: 0.92, metalness: 0.06 });
+    const bunkerMat  = makeMat({ map: bunkerTex, roughness: 0.86, metalness: 0.12 });
+    const steelMat   = makeMat({ color: 0x3b4248, roughness: 0.55, metalness: 0.48 });
+    const missileMat = makeMat({ map: missileTex, roughness: 0.42, metalness: 0.35 });
+    const warheadMat = makeMat({ color: 0xb82820, roughness: 0.35, metalness: 0.32 });
+    const beaconMat  = makeMat({ color: 0xff3b24, emissive: 0xff2612, emissiveIntensity: 1.8, roughness: 0.2 });
+
+    const haloTex = ProceduralTextures.createSoftRadial('rgba(255,80,48,0.75)', 'rgba(255,40,20,0)', 128);
+    this._themeTex.push(haloTex);
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.65
+    });
+    this._themeMats.push(haloMat);
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addBeacon = (x, y, z, idx = 0) => {
+      this._addBox(x, y, z, 0.55, 0.55, 0.55, beaconMat, false, false);
+      const sp = new THREE.Sprite(haloMat);
+      sp.position.set(x, y + 0.35, z);
+      sp.scale.set(5.2, 5.2, 1);
+      this.scene.add(sp);
+      this._spawned.push(sp);
+      this.wallLanterns.push({
+        lightPos: new THREE.Vector3(x, y + 0.5, z),
+        halo: sp, phase: idx * 1.9, speed: 3.6,
+      });
+    };
+
+    const addDecoMesh = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+      this._dynGeos.push(geo);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this._spawned.push(mesh);
+    };
+
+    const addHorizMissile = (cx, cz, alongX, len = 10.0, cradleH = 1.2, bodyH = 1.8, bodyW = 2.4) => {
+      const cy = cradleH + bodyH * 0.5;
+      if (alongX) {
+        this._addBox(cx - len * 0.32, 0, cz, 1.2, cradleH, bodyW, steelMat, true, true);
+        this._addBox(cx + len * 0.32, 0, cz, 1.2, cradleH, bodyW, steelMat, true, true);
+        this._addBox(cx, cradleH, cz, len, bodyH, bodyW, missileMat, true, true);
+        addDecoMesh(new THREE.ConeGeometry(bodyH * 0.55, 2.4, 12), warheadMat, cx + len * 0.5 + 1.2, cy, cz, 0, 0, -Math.PI / 2);
+        this._addBox(cx - len * 0.44, cradleH + 0.15, cz, 1.4, bodyH + 0.5, bodyW + 0.9, steelMat, false, false);
+      } else {
+        this._addBox(cx, 0, cz - len * 0.32, bodyW, cradleH, 1.2, steelMat, true, true);
+        this._addBox(cx, 0, cz + len * 0.32, bodyW, cradleH, 1.2, steelMat, true, true);
+        this._addBox(cx, cradleH, cz, bodyW, bodyH, len, missileMat, true, true);
+        addDecoMesh(new THREE.ConeGeometry(bodyH * 0.55, 2.4, 12), warheadMat, cx, cy, cz - len * 0.5 - 1.2, -Math.PI / 2, 0, 0);
+        this._addBox(cx, cradleH + 0.15, cz + len * 0.44, bodyW + 0.9, bodyH + 0.5, 1.4, steelMat, false, false);
+      }
+    };
+
+    const addUprightICBM = (cx, cz, idx = 0) => {
+      this._addBox(cx, 0, cz, 6.4, 1.0, 6.4, bunkerMat, true, true);
+      this._addBox(cx, 1.0, cz, 3.0, 13.0, 3.0, missileMat, true, true);
+      addDecoMesh(new THREE.ConeGeometry(2.15, 4.4, 14), warheadMat, cx, 16.2, cz);
+      this._addBox(cx, 1.0, cz, 4.8, 3.2, 0.5, steelMat, false, false);
+      this._addBox(cx, 1.0, cz, 0.5, 3.2, 4.8, steelMat, false, false);
+      addBeacon(cx, 18.4, cz, idx);
+    };
+
+    // ── 0. Tarmac Floor & 18m Fortified Concrete Perimeter Walls ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, floorMat, true, false);
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, bunkerMat, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, bunkerMat, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, bunkerMat, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, bunkerMat, true, false);
+
+    for (const off of [-32, 0, 32]) {
+      this._addWallLantern(off, 6.4, -50.0, 0,  1);
+      this._addWallLantern(off, 6.4,  50.0, 0, -1);
+      this._addWallLantern(-50.0, 6.4, off,  1, 0);
+      this._addWallLantern( 50.0, 6.4, off, -1, 0);
+    }
+
+    // ── 1. Twin Upright ICBMs & Central Jumpable Horizontal Missile Chain ──
+    addUprightICBM(-14.0, -10.0, 0);
+    addUprightICBM( 14.0, -10.0, 1);
+
+    addHorizMissile(0,  -2.0, true, 10.0, 0.4, 1.2, 2.4);
+    addHorizMissile(0, -11.0, true, 11.0, 1.0, 1.6, 2.4);
+    addHorizMissile(0, -20.0, true, 11.0, 1.8, 1.8, 2.4);
+
+    // ── 2. North Command Bunker (4.0m) + Radar Dish + 2 Wide Ramps ──
+    span(-28.0, 28.0, 0, 4.0, -38.0, -26.0, bunkerMat);
+    this._addWedgeRamp(-38.0, -28.0, -34.0, -28.0, 0, 4.0, '+x', steelMat);
+    this._addWedgeRamp( 28.0,  38.0, -34.0, -28.0, 0, 4.0, '-x', steelMat);
+    span(-28.0, 28.0, 4.0, 5.0, -38.0, -37.2, steelMat);
+    this._addBox(0, 4.0, -34.0, 4.0, 3.2, 4.0, steelMat, true, true);
+    addDecoMesh(new THREE.CylinderGeometry(3.2, 0.8, 1.1, 14), missileMat, 0, 8.6, -33.2, 0.65, 0, 0);
+    addBeacon(0, 10.2, -34.0, 2);
+
+    // ── 3. West & East Missile Storage Yards + Bunkers (3.6m) ──
+    span(-38.0, -26.0, 0, 3.6, -12.0, 12.0, bunkerMat);
+    this._addWedgeRamp(-35.0, -29.0,  12.0,  22.0, 0, 3.6, '-z', steelMat);
+    this._addWedgeRamp(-35.0, -29.0, -22.0, -12.0, 0, 3.6, '+z', steelMat);
+    addHorizMissile(-20.0,  4.0, false, 10.0, 0.8, 1.6, 2.4);
+    addHorizMissile(-18.0, 18.0, true,  10.0, 0.5, 1.3, 2.4);
+
+    span(26.0, 38.0, 0, 3.6, -12.0, 12.0, bunkerMat);
+    this._addWedgeRamp(29.0, 35.0,  12.0,  22.0, 0, 3.6, '-z', steelMat);
+    this._addWedgeRamp(29.0, 35.0, -22.0, -12.0, 0, 3.6, '+z', steelMat);
+    addHorizMissile(20.0,  4.0, false, 10.0, 0.8, 1.6, 2.4);
+    addHorizMissile(18.0, 18.0, true,  10.0, 0.5, 1.3, 2.4);
+
+    // ── 4. South Munitions Depot (3.2m) + Carrier Missile + Flank SAMs ──
+    span(-20.0, 20.0, 0, 3.2, 28.0, 38.0, bunkerMat);
+    this._addWedgeRamp(-29.0, -20.0, 30.0, 36.0, 0, 3.2, '+x', steelMat);
+    this._addWedgeRamp( 20.0,  29.0, 30.0, 36.0, 0, 3.2, '-x', steelMat);
+    this._addBox(0, 3.2, 33.0, 12.0, 1.4, 2.4, missileMat, true, true);
+    addDecoMesh(new THREE.ConeGeometry(0.95, 2.4, 12), warheadMat, 7.2, 3.9, 33.0, 0, 0, -Math.PI / 2);
+    addUprightICBM(-38.0, 34.0, 3);
+    addUprightICBM( 38.0, 34.0, 4);
+
+    // ── 5. Bot Parkour Navigation Graph ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);
+    addN('g_m1_s', 0, 0, 2.0, true);
+    addN('g_nw_bot', -40.0, 0, -31.0, true);
+    addN('g_ne_bot',  40.0, 0, -31.0, true);
+    addN('g_w_sbot', -32.0, 0,  24.0, true);
+    addN('g_w_nbot', -32.0, 0, -24.0, true);
+    addN('g_e_sbot',  32.0, 0,  24.0, true);
+    addN('g_e_nbot',  32.0, 0, -24.0, true);
+    addN('g_s_wbot', -31.0, 0,  33.0, true);
+    addN('g_s_ebot',  31.0, 0,  33.0, true);
+
+    addN('m1', 0, 1.6, -2.0);
+    addN('m2', 0, 2.6, -11.0);
+    addN('m3', 0, 3.6, -20.0);
+    addN('nb_w', -22.0, 4.0, -31.0);
+    addN('nb_c',   0.0, 4.0, -29.0);
+    addN('nb_e',  22.0, 4.0, -31.0);
+    addE('g_m1_s', 'm1', 'jump'); addE('m1', 'm2', 'jump');
+    addE('m2', 'm3', 'jump');     addE('m3', 'nb_c', 'jump');
+    addE('g_nw_bot', 'nb_w', 'ramp'); addE('g_ne_bot', 'nb_e', 'ramp');
+    addE('nb_w', 'nb_c', 'walk');     addE('nb_c', 'nb_e', 'walk');
+
+    addN('wb_c', -32.0, 3.6, 0); addN('wm_1', -20.0, 2.4, 4.0); addN('wm_2', -18.0, 1.8, 18.0);
+    addE('g_w_sbot', 'wb_c', 'ramp'); addE('g_w_nbot', 'wb_c', 'ramp');
+    addE('wb_c', 'wm_1', 'jump'); addE('wm_1', 'wm_2', 'jump'); addE('wm_1', 'g_spawn', 'drop');
+
+    addN('eb_c', 32.0, 3.6, 0); addN('em_1', 20.0, 2.4, 4.0); addN('em_2', 18.0, 1.8, 18.0);
+    addE('g_e_sbot', 'eb_c', 'ramp'); addE('g_e_nbot', 'eb_c', 'ramp');
+    addE('eb_c', 'em_1', 'jump'); addE('em_1', 'em_2', 'jump'); addE('em_1', 'g_spawn', 'drop');
+
+    addN('sb_w', -14.0, 3.2, 33.0); addN('sb_e', 14.0, 3.2, 33.0); addN('sb_m', 0.0, 4.6, 33.0);
+    addE('g_s_wbot', 'sb_w', 'ramp'); addE('g_s_ebot', 'sb_e', 'ramp');
+    addE('sb_w', 'sb_m', 'jump');     addE('sb_e', 'sb_m', 'jump');
+
+    // ── 6. Power-Up Spawns & Tactical Dusk Lighting ──
+    for (const [x, y, z] of [
+      [0, 1.6, -2.0], [0, 2.6, -11.0], [0, 3.6, -20.0],
+      [0, 4.0, -29.0], [-32.0, 3.6, 0], [32.0, 3.6, 0],
+      [-20.0, 2.4, 4.0], [20.0, 2.4, 4.0], [0, 4.6, 33.0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0x4b5c6e, hemiGround: 0x20241e, hemi: 0.62,
+      sun: 0xc2d4e6, sunI: 0.98,
+      bounce: 0x455248, bounceI: 0.28,
+      fog: 0x161d24, bg: 0x0f151c, fogDensity: 0.014,
+      sky: 0xffffff, lantern: 0xff6b35, wall: 0xff773d, exposure: 0.92,
+    });
+  }
+
+_buildHospital() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Liminal Clinical Tile & Hospital Corridor Textures ──
+    const makeTex = (w, h, rx, ry, drawFn) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const floorTex = makeTex(512, 512, 24, 24, (g, w, h) => {
+      const sz = w / 4;
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          g.fillStyle = (r + c) % 2 === 0 ? '#aebdb6' : '#96a8a1';
+          g.fillRect(c * sz, r * sz, sz, sz);
+        }
+      }
+      g.fillStyle = 'rgba(42,56,50,0.16)';
+      g.beginPath(); g.arc(160, 210, 60, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(62,74,70,0.45)';
+      g.lineWidth = 2;
+      for (let p = 0; p <= w; p += sz) {
+        g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke();
+        g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
+      }
+    });
+
+    const wallTex = makeTex(512, 512, 4, 1, (g, w, h) => {
+      g.fillStyle = '#d3dcd6';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#89a89c';
+      g.fillRect(0, h * 0.56, w, h * 0.44);
+      g.fillStyle = '#a83434';
+      g.fillRect(0, h * 0.54, w, 12);
+      g.fillStyle = '#4c6e63';
+      g.fillRect(0, h * 0.565, w, 8);
+      for (let x = 24; x < w; x += 96) {
+        g.fillStyle = 'rgba(54,68,62,0.14)';
+        g.fillRect(x, 0, 14, h);
+      }
+      g.fillStyle = '#33403c';
+      g.fillRect(0, h - 26, w, 26);
+    });
+
+    const ceilTex = makeTex(256, 256, 4, 4, (g, w, h) => {
+      g.fillStyle = '#becbc4';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#7d8c85';
+      g.lineWidth = 4;
+      g.strokeRect(2, 2, w - 4, h - 4);
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat  = makeMat({ map: floorTex, roughness: 0.58, metalness: 0.08 });
+    const wallMat   = makeMat({ map: wallTex, roughness: 0.78, metalness: 0.04 });
+    const ceilMat   = makeMat({ map: ceilTex, roughness: 0.90, metalness: 0.04 });
+    const deskMat   = makeMat({ color: 0x5c736b, roughness: 0.65, metalness: 0.12 });
+    const sheetMat  = makeMat({ color: 0xdce6e2, roughness: 0.85, metalness: 0.02 });
+    const frameMat  = makeMat({ color: 0x6f7c78, roughness: 0.35, metalness: 0.65 });
+    const fluorMat  = makeMat({ color: 0xe6fff8, emissive: 0xc2ffee, emissiveIntensity: 1.5, roughness: 0.2 });
+    const exitMat   = makeMat({ color: 0xff3b3b, emissive: 0xe01b1b, emissiveIntensity: 1.7, roughness: 0.2 });
+
+    const haloTex = ProceduralTextures.createSoftRadial('rgba(180,255,235,0.72)', 'rgba(130,235,210,0)', 128);
+    this._themeTex.push(haloTex);
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55
+    });
+    this._themeMats.push(haloMat);
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addGurney = (cx, cz) => {
+      this._addBox(cx, 0, cz, 2.6, 0.95, 1.2, sheetMat, true, true);
+      this._addBox(cx, 0.18, cz, 2.7, 0.22, 1.28, frameMat, false, false);
+      this._addBox(cx - 0.9, 0.95, cz, 0.55, 0.22, 0.95, deskMat, false, false);
+    };
+
+    // ── 0. Linoleum Floor & 18m Clinical Perimeter Walls ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, floorMat, true, false);
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, wallMat, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, wallMat, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, wallMat, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, wallMat, true, false);
+
+    // ── 1. Central Triage / Reception Lobby (spawn (0, 10) clear) ──
+    span(-5.0, 5.0, 0, 1.1, 1.5, 2.7, deskMat);
+    span(-16.0, -15.0, 0, 5.4, -14.0, -3.0, wallMat);
+    span(-16.0, -15.0, 0, 5.4,   3.0, 14.0, wallMat);
+    span( 15.0,  16.0, 0, 5.4, -14.0, -3.0, wallMat);
+    span( 15.0,  16.0, 0, 5.4,   3.0, 14.0, wallMat);
+    span(-15.0,  -4.0, 0, 5.4, -14.0, -13.0, wallMat);
+    span(  4.0,  15.0, 0, 5.4, -14.0, -13.0, wallMat);
+    span(-15.0,  -4.0, 0, 5.4,  15.0,  16.0, wallMat);
+    span(  4.0,  15.0, 0, 5.4,  15.0,  16.0, wallMat);
+    this._addBox(0, 4.4, -13.5, 2.4, 0.45, 0.35, exitMat, false, false);
+    this._addBox(0, 4.4,  15.5, 2.4, 0.45, 0.35, exitMat, false, false);
+    this._addBox(-15.5, 4.4, 0, 0.35, 0.45, 2.4, exitMat, false, false);
+    this._addBox( 15.5, 4.4, 0, 0.35, 0.45, 2.4, exitMat, false, false);
+
+    // ── 2. West & East Tight Clinical Ward Corridors (4.0m halls, zero dead-ends) ──
+    span(-21.0, -20.0, 0, 5.4, -22.0, -8.0, wallMat);
+    span(-21.0, -20.0, 0, 5.4,  -2.0, 10.0, wallMat);
+    span(-21.0, -20.0, 0, 5.4,  16.0, 28.0, wallMat);
+    span( 20.0,  21.0, 0, 5.4, -22.0, -8.0, wallMat);
+    span( 20.0,  21.0, 0, 5.4,  -2.0, 10.0, wallMat);
+    span( 20.0,  21.0, 0, 5.4,  16.0, 28.0, wallMat);
+
+    for (const side of [-1, 1]) {
+      const [x0, x1] = side === 1 ? [25.0, 36.0] : [-36.0, -25.0];
+      span(x0, x1, 0, 5.4, -18.0, -17.0, wallMat);
+      span(x0, x1, 0, 5.4,  -4.0,  -3.0, wallMat);
+      span(x0, x1, 0, 5.4,  10.0,  11.0, wallMat);
+      span(x0, x1, 0, 5.4,  24.0,  25.0, wallMat);
+      const [wx0, wx1] = side === 1 ? [40.0, 41.0] : [-41.0, -40.0];
+      span(wx0, wx1, 0, 5.4, -22.0, -10.0, wallMat);
+      span(wx0, wx1, 0, 5.4,  -4.0,   8.0, wallMat);
+      span(wx0, wx1, 0, 5.4,  14.0,  26.0, wallMat);
+    }
+
+    // ── 3. North Surgical Wing 2nd-Floor Observation Catwalk (y = 3.2m) ──
+    span(-24.0, 24.0, 2.75, 3.2, -36.0, -26.0, floorMat);
+    for (const cx of [-22.5, -11.0, 0, 11.0, 22.5]) {
+      for (const cz of [-34.5, -27.5]) this._addBox(cx, 0, cz, 1.4, 2.75, 1.4, wallMat, true, true);
+    }
+    this._addWedgeRamp(-36.0, -24.0, -33.0, -29.0, 0, 3.2, '+x', floorMat);
+    this._addWedgeRamp( 24.0,  36.0, -33.0, -29.0, 0, 3.2, '-x', floorMat);
+    span(-24.0, 24.0, 3.2, 4.2, -36.0, -35.2, deskMat);
+
+    // ── 4. South ER Corridor Baffles & Vaultable Hospital Gurneys ──
+    span(-16.0, -5.0, 0, 5.4, 24.0, 25.0, wallMat);
+    span(  5.0, 16.0, 0, 5.4, 24.0, 25.0, wallMat);
+    span(-10.0, 10.0, 0, 5.4, 34.0, 35.0, wallMat);
+    addGurney(-9.0, -5.0); addGurney(9.0, -5.0);
+    addGurney(-30.0, 3.0); addGurney(30.0, 3.0);
+
+    // ── 5. Overhead Clinical Ceiling Grid & Flickering Cold Fluorescents (non-colliding, y = 6.3m) ──
+    for (const gz of [-30, -10, 10, 30]) this._addBox(0, 6.45, gz, 94.0, 0.35, 1.1, ceilMat, false, false);
+    for (const gx of [-30, -10, 10, 30]) this._addBox(gx, 6.45, 0, 1.1, 0.35, 94.0, ceilMat, false, false);
+
+    let fIdx = 0;
+    for (const fx of [-28, 0, 28]) {
+      for (const fz of [-28, 0, 28]) {
+        this._addBox(fx, 6.22, fz, 3.6, 0.22, 1.2, fluorMat, false, false);
+        const sp = new THREE.Sprite(haloMat);
+        sp.position.set(fx, 6.0, fz);
+        sp.scale.set(7.0, 7.0, 1);
+        this.scene.add(sp);
+        this._spawned.push(sp);
+        this.wallLanterns.push({
+          lightPos: new THREE.Vector3(fx, 5.4, fz),
+          halo: sp, phase: fIdx * 1.7, speed: fIdx % 3 === 0 ? 8.8 : 2.4,
+        });
+        fIdx++;
+      }
+    }
+
+    // ── 6. Bot Navigation Graph & Power-Up Spawns ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);
+    addN('g_lobby', 0, 0, -5.0, true);
+    addN('g_nw_bot', -38.0, 0, -31.0, true);
+    addN('g_ne_bot',  38.0, 0, -31.0, true);
+    addN('g_n_hall', 0, 0, -20.0, true);
+    addN('u_nw', -20.0, 3.2, -31.0);
+    addN('u_nc',   0.0, 3.2, -31.0);
+    addN('u_ne',  20.0, 3.2, -31.0);
+    addE('g_nw_bot', 'u_nw', 'ramp'); addE('g_ne_bot', 'u_ne', 'ramp');
+    addE('u_nw', 'u_nc', 'walk');     addE('u_nc', 'u_ne', 'walk');
+    addE('u_nc', 'g_n_hall', 'drop');
+
+    for (const [x, y, z] of [
+      [0, 0, -5.0], [0, 3.2, -31.0], [-20.0, 3.2, -31.0], [20.0, 3.2, -31.0],
+      [-30.0, 0, -10.5], [30.0, 0, -10.5], [-30.0, 0, 17.5], [30.0, 0, 17.5], [0, 0, 29.5],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0x9ec4bc, hemiGround: 0x263632, hemi: 0.62,
+      sun: 0xd2f0e8, sunI: 0.58,
+      bounce: 0x3b5952, bounceI: 0.30,
+      fog: 0x1b2b28, bg: 0x111c1a, fogDensity: 0.024,
+      sky: 0x253835, lantern: 0xc2fff0, wall: 0xa6f2e2, exposure: 0.88,
+    });
+  }
+
+_buildColosseum() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Mediterranean Daylight Sky, Rippled Sand, Travertine & Marble Textures ──
+    const makeTex = (w, h, rx, ry, drawFn, repeat = true) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      if (repeat) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(rx, ry);
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const skyTex = makeTex(1024, 512, 1, 1, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0,  '#2f73bd');
+      grad.addColorStop(0.45, '#78b6e6');
+      grad.addColorStop(0.75, '#f0d8a8');
+      grad.addColorStop(1.0,  '#f5c782');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+    }, false);
+
+    const sandTex = makeTex(512, 512, 20, 20, (g, w, h) => {
+      g.fillStyle = '#d9bc82';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 16) {
+        g.fillStyle = y % 32 === 0 ? 'rgba(255,240,196,0.22)' : 'rgba(166,130,72,0.18)';
+        g.fillRect(0, y, w, 8);
+      }
+      for (let i = 0; i < 4200; i++) {
+        const v = 185 + ((i * 23) % 40);
+        g.fillStyle = `rgb(${v},${v - 24},${v - 74})`;
+        g.fillRect((i * 79) % w, (i * 143) % h, 2, 2);
+      }
+    });
+
+    const travTex = makeTex(512, 512, 8, 2, (g, w, h) => {
+      g.fillStyle = '#c8b490';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(92,76,52,0.45)';
+      g.lineWidth = 3;
+      for (let r = 0; r < 8; r++) {
+        const y = r * 64;
+        const off = (r % 2) * 64;
+        g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+        for (let x = off; x < w; x += 128) {
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 64); g.stroke();
+        }
+      }
+    });
+
+    const facadeTex = makeTex(512, 512, 10, 1, (g, w, h) => {
+      g.fillStyle = '#bfa882';
+      g.fillRect(0, 0, w, h);
+      for (let tier = 0; tier < 3; tier++) {
+        const ty = 48 + tier * 155;
+        g.fillStyle = '#a8906a';
+        g.fillRect(0, ty - 16, w, 14);
+        for (let ax = 36; ax < w; ax += 128) {
+          g.fillStyle = '#3d3224';
+          g.fillRect(ax, ty + 32, 62, 92);
+          g.beginPath();
+          g.arc(ax + 31, ty + 32, 31, Math.PI, 0);
+          g.fill();
+        }
+      }
+    });
+
+    const marbleTex = makeTex(256, 512, 2, 1, (g, w, h) => {
+      g.fillStyle = '#e8e0cf';
+      g.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 24) {
+        g.fillStyle = 'rgba(138,124,102,0.28)';
+        g.fillRect(x, 0, 8, h);
+        g.fillStyle = 'rgba(255,252,244,0.35)';
+        g.fillRect(x + 8, 0, 6, h);
+      }
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const sandMat   = makeMat({ map: sandTex, roughness: 0.96, metalness: 0.02 });
+    const travMat   = makeMat({ map: travTex, roughness: 0.88, metalness: 0.04 });
+    const facadeMat = makeMat({ map: facadeTex, roughness: 0.88, metalness: 0.04 });
+    const marbleMat = makeMat({ map: marbleTex, roughness: 0.68, metalness: 0.06 });
+    const capMat    = makeMat({ color: 0xdcd1bc, roughness: 0.75, metalness: 0.05 });
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addPillar = (cx, baseY, cz, w, h) => {
+      this._addBox(cx, baseY, cz, w, h, w, marbleMat, true, true);
+      this._addBox(cx, baseY, cz, w + 0.35, 0.35, w + 0.35, capMat, false, false);
+      if (h >= 4.0) this._addBox(cx, baseY + h - 0.35, cz, w + 0.35, 0.35, w + 0.35, capMat, false, false);
+    };
+
+    // ── 0. Sandy Arena Floor & 18m Roman Arched Colosseum Perimeter Walls ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, sandMat, true, false);
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, facadeMat, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, facadeMat, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, facadeMat, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, facadeMat, true, false);
+
+    // ── 1. Stepped Colosseum Seating Stands on All 4 Sides (±44 corners open) ──
+    span(-34.0, 34.0, 0, 2.4, -42.0, -36.0, travMat);
+    span(-34.0, 34.0, 0, 4.8, -48.0, -42.0, travMat);
+    this._addWedgeRamp(-24.0, -18.0, -36.0, -29.0, 0, 2.4, '-z', travMat);
+    this._addWedgeRamp( 18.0,  24.0, -36.0, -29.0, 0, 2.4, '-z', travMat);
+    this._addWedgeRamp(-12.0,  -6.0, -42.0, -36.0, 2.4, 4.8, '-z', travMat);
+    this._addWedgeRamp(  6.0,  12.0, -42.0, -36.0, 2.4, 4.8, '-z', travMat);
+
+    span(-34.0, 34.0, 0, 2.4, 36.0, 42.0, travMat);
+    span(-34.0, 34.0, 0, 4.8, 42.0, 48.0, travMat);
+    this._addWedgeRamp(-24.0, -18.0, 29.0, 36.0, 0, 2.4, '+z', travMat);
+    this._addWedgeRamp( 18.0,  24.0, 29.0, 36.0, 0, 2.4, '+z', travMat);
+    this._addWedgeRamp(-12.0,  -6.0, 36.0, 42.0, 2.4, 4.8, '+z', travMat);
+    this._addWedgeRamp(  6.0,  12.0, 36.0, 42.0, 2.4, 4.8, '+z', travMat);
+
+    span(-42.0, -36.0, 0, 2.4, -34.0, 34.0, travMat);
+    span(-48.0, -42.0, 0, 4.8, -34.0, 34.0, travMat);
+    this._addWedgeRamp(-36.0, -29.0, -22.0, -16.0, 0, 2.4, '-x', travMat);
+    this._addWedgeRamp(-36.0, -29.0,  16.0,  22.0, 0, 2.4, '-x', travMat);
+    this._addWedgeRamp(-42.0, -36.0,  -6.0,   6.0, 2.4, 4.8, '-x', travMat);
+
+    span(36.0, 42.0, 0, 2.4, -34.0, 34.0, travMat);
+    span(42.0, 48.0, 0, 4.8, -34.0, 34.0, travMat);
+    this._addWedgeRamp(29.0, 36.0, -22.0, -16.0, 0, 2.4, '+x', travMat);
+    this._addWedgeRamp(29.0, 36.0,  16.0,  22.0, 0, 2.4, '+x', travMat);
+    this._addWedgeRamp(36.0, 42.0,  -6.0,   6.0, 2.4, 4.8, '+x', travMat);
+
+    // ── 2. Ruined Central Marble Temple (top 2.4m, spawn (0, 10) clear) ──
+    span(-10.0, 10.0, 0, 2.4, -16.0, -2.0, travMat);
+    this._addWedgeRamp(-4.0, 4.0,  -2.0,   4.0, 0, 2.4, '-z', capMat);
+    this._addWedgeRamp(-4.0, 4.0, -22.0, -16.0, 0, 2.4, '+z', capMat);
+    addPillar(-8.0, 2.4, -14.0, 1.8, 6.2);
+    addPillar( 8.0, 2.4, -14.0, 1.8, 6.2);
+    span(-9.4, 9.4, 8.6, 9.8, -15.2, -12.8, capMat);
+    addPillar(-8.0, 2.4, -4.0, 1.8, 3.6);
+    addPillar( 8.0, 2.4, -4.0, 1.8, 2.2);
+
+    // ── 3. Four Ruined Arena Shrines & Broken Marble Pillars on the Sand ──
+    span(-26.0, -16.0, 0, 2.6, -24.0, -14.0, travMat);
+    this._addWedgeRamp(-24.0, -18.0, -14.0, -7.0, 0, 2.6, '-z', capMat);
+    addPillar(-24.5, 2.6, -22.5, 1.6, 4.8);
+    addPillar(-17.5, 2.6, -22.5, 1.6, 2.4);
+
+    span(16.0, 26.0, 0, 2.6, -24.0, -14.0, travMat);
+    this._addWedgeRamp(18.0, 24.0, -14.0, -7.0, 0, 2.6, '-z', capMat);
+    addPillar(24.5, 2.6, -22.5, 1.6, 4.8);
+    addPillar(17.5, 2.6, -22.5, 1.6, 3.0);
+
+    span(-26.0, -16.0, 0, 2.2, 12.0, 22.0, travMat);
+    this._addWedgeRamp(-24.0, -18.0, 6.0, 12.0, 0, 2.2, '+z', capMat);
+    addPillar(-24.5, 2.2, 20.5, 1.6, 4.4);
+    addPillar(-17.5, 2.2, 20.5, 1.6, 1.8);
+
+    span(16.0, 26.0, 0, 2.2, 12.0, 22.0, travMat);
+    this._addWedgeRamp(18.0, 24.0, 6.0, 12.0, 0, 2.2, '+z', capMat);
+    addPillar(24.5, 2.2, 20.5, 1.6, 4.4);
+    addPillar(17.5, 2.2, 20.5, 1.6, 2.6);
+
+    for (const [px, pz, ph] of [
+      [-16.0, 1.0, 5.2], [16.0, 1.0, 4.6],
+      [-11.0, 22.0, 3.8], [11.0, 22.0, 5.4],
+      [-28.0, 0.0, 6.0], [28.0, 0.0, 5.0],
+      [0.0, 24.0, 1.6],
+    ]) addPillar(px, 0, pz, 2.0, ph);
+
+    this._addBox(-8.0, 0, 14.0, 5.6, 1.2, 1.5, marbleMat, true, true);
+    this._addBox( 8.0, 0, 14.0, 5.6, 1.2, 1.5, marbleMat, true, true);
+
+    // ── 4. Bot Parkour Navigation Graph ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);
+    addN('g_t_s', 0, 0, 5.5, true);    addN('g_t_n', 0, 0, -24.0, true);
+    addN('g_nw_s', -21.0, 0, -5.0, true); addN('g_ne_s', 21.0, 0, -5.0, true);
+    addN('g_sw_n', -21.0, 0,  4.0, true); addN('g_se_n', 21.0, 0,  4.0, true);
+    addN('g_ns_w', -21.0, 0, -27.5, true); addN('g_ns_e', 21.0, 0, -27.5, true);
+    addN('g_ss_w', -21.0, 0,  27.5, true); addN('g_ss_e', 21.0, 0,  27.5, true);
+    addN('g_ws_n', -27.5, 0, -19.0, true); addN('g_ws_s', -27.5, 0, 19.0, true);
+    addN('g_es_n',  27.5, 0, -19.0, true); addN('g_es_s',  27.5, 0, 19.0, true);
+
+    addN('temple_c', 0, 2.4, -9.0);
+    addE('g_t_s', 'temple_c', 'ramp'); addE('g_t_n', 'temple_c', 'ramp');
+    addN('sh_nw', -21.0, 2.6, -18.0); addE('g_nw_s', 'sh_nw', 'ramp');
+    addN('sh_ne',  21.0, 2.6, -18.0); addE('g_ne_s', 'sh_ne', 'ramp');
+    addN('sh_sw', -21.0, 2.2,  16.0); addE('g_sw_n', 'sh_sw', 'ramp');
+    addN('sh_se',  21.0, 2.2,  16.0); addE('g_se_n', 'sh_se', 'ramp');
+
+    addN('ns_1w', -21.0, 2.4, -39.0); addN('ns_1e', 21.0, 2.4, -39.0); addN('ns_2c', 0, 4.8, -45.0);
+    addE('g_ns_w', 'ns_1w', 'ramp'); addE('g_ns_e', 'ns_1e', 'ramp');
+    addE('ns_1w', 'ns_2c', 'ramp');  addE('ns_1e', 'ns_2c', 'ramp');
+
+    addN('ss_1w', -21.0, 2.4, 39.0); addN('ss_1e', 21.0, 2.4, 39.0); addN('ss_2c', 0, 4.8, 45.0);
+    addE('g_ss_w', 'ss_1w', 'ramp'); addE('g_ss_e', 'ss_1e', 'ramp');
+    addE('ss_1w', 'ss_2c', 'ramp');  addE('ss_1e', 'ss_2c', 'ramp');
+
+    addN('ws_1n', -39.0, 2.4, -19.0); addN('ws_1s', -39.0, 2.4, 19.0); addN('ws_2c', -45.0, 4.8, 0);
+    addE('g_ws_n', 'ws_1n', 'ramp'); addE('g_ws_s', 'ws_1s', 'ramp');
+    addE('ws_1n', 'ws_2c', 'ramp');  addE('ws_1s', 'ws_2c', 'ramp');
+
+    addN('es_1n', 39.0, 2.4, -19.0); addN('es_1s', 39.0, 2.4, 19.0); addN('es_2c', 45.0, 4.8, 0);
+    addE('g_es_n', 'es_1n', 'ramp'); addE('g_es_s', 'es_1s', 'ramp');
+    addE('es_1n', 'es_2c', 'ramp');  addE('es_1s', 'es_2c', 'ramp');
+
+    // ── 5. Power-Up Spawns & Warm Mediterranean Afternoon Lighting ──
+    for (const [x, y, z] of [
+      [0, 2.4, -9.0], [-21.0, 2.6, -18.0], [21.0, 2.6, -18.0],
+      [-21.0, 2.2, 16.0], [21.0, 2.2, 16.0],
+      [0, 4.8, -45.0], [0, 4.8, 45.0], [-45.0, 4.8, 0], [45.0, 4.8, 0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0xd9ecff, hemiGround: 0xd4b274, hemi: 0.98,
+      sun: 0xffe8b8, sunI: 1.48,
+      bounce: 0xe6c385, bounceI: 0.44,
+      fog: 0xe8d4ad, bg: 0x89bce3, fogDensity: 0.0085,
+      sky: 0xffffff, skyTex, lantern: 0xffd27d, wall: 0xffc864, exposure: 1.05,
+    });
+  }
+
       loadMap(id, seed = 1) {
-        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark'];
+        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park' };
+        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -7004,6 +7695,18 @@ _buildSuperSkatePark() {
         }
         if (nextId === 'skatepark') {
           this._buildSuperSkatePark();
+          return true;
+        }
+        if (nextId === 'base') {
+          this._buildMilitaryBase();
+          return true;
+        }
+        if (nextId === 'hospital') {
+          this._buildHospital();
+          return true;
+        }
+        if (nextId === 'colosseum') {
+          this._buildColosseum();
           return true;
         }
         return true;
