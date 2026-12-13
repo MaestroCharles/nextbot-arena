@@ -1870,7 +1870,21 @@
         max-width: 100%;
       }
     }
-  </style>
+  
+    .char-panel { margin: 10px auto 0; padding: 10px 12px; background: rgba(10, 12, 20, 0.72); border: 1px solid rgba(212, 164, 84, 0.35); border-radius: 10px; color: #e8e4d8; max-width: 430px; }
+    .char-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+    .char-title { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 12px; color: #d4a454; }
+    .char-points { font-size: 12px; color: #f5c542; font-weight: 700; }
+    .char-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
+    .char-stat { flex: 1 1 auto; text-align: left; }
+    .char-lvl { color: #a7f3d0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .char-up { background: #243b53; color: #fff; border: 1px solid #d4a454; border-radius: 6px; padding: 2px 8px; cursor: pointer; font-size: 12px; white-space: nowrap; }
+    .char-up:disabled { opacity: 0.4; cursor: default; }
+    .char-respec { margin-top: 6px; background: transparent; color: #d4a454; border: 1px solid rgba(212, 164, 84, 0.6); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
+    .char-respec:disabled { opacity: 0.4; cursor: default; }
+    .char-note { font-size: 11px; color: #9aa3ad; margin: 6px 0 2px; text-align: left; }
+    .char-select { flex: 0 1 215px; background: #141a26; color: #e8e4d8; border: 1px solid rgba(212, 164, 84, 0.4); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+</style>
 </head>
 <body class="in-main-menu">
   <!-- Main Menu Screen (Animated Scared Runner in a Dark Maze) -->
@@ -2082,7 +2096,7 @@
   <div id="danger-vignette"></div>
 
   <!-- Longest Survived Top Readout -->
-  <div id="top-best-time">Longest Survived:<span class="best-val" id="top-best-val">0.0s</span></div>
+  <div id="top-best-time">Longest Survived (<span id="top-best-diff">Chiller</span>):<span class="best-val" id="top-best-val">0.0s</span></div>
 
   <!-- Active Power-Up Buff Indicators -->
   <div id="buff-hud"></div>
@@ -2108,6 +2122,46 @@
       <button class="map-btn" type="button" data-map="skatepark" aria-pressed="false">Super Skate Park</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
+    <div class="char-panel" id="char-panel">
+      <div class="char-head">
+        <span class="char-title">Character</span>
+        <span class="char-points"><span id="char-points">0</span> Progression Points</span>
+      </div>
+      <div class="char-row">
+        <span class="char-stat">Run Speed</span>
+        <span class="char-lvl" id="lvl-speed">Lv 0/10 (+0%)</span>
+        <button class="char-up" id="up-speed" type="button">Upgrade · <span id="cost-speed">3 pts</span></button>
+      </div>
+      <div class="char-row">
+        <span class="char-stat">Jump Height</span>
+        <span class="char-lvl" id="lvl-jump">Lv 0/10 (+0%)</span>
+        <button class="char-up" id="up-jump" type="button">Upgrade · <span id="cost-jump">3 pts</span></button>
+      </div>
+      <div class="char-row">
+        <span class="char-stat">Power-Up Effectiveness</span>
+        <span class="char-lvl" id="lvl-power">Lv 0/10 (+0%)</span>
+        <button class="char-up" id="up-power" type="button">Upgrade · <span id="cost-power">3 pts</span></button>
+      </div>
+      <button class="char-respec" id="char-respec" type="button">Respec (free)</button>
+      <p class="char-note">Points are earned on Freaky Mode only: +1 at 1 min survived, +2 at 2 min, +3 at 3 min, and so on. Each level = +5%.</p>
+      <div class="char-row">
+        <span class="char-stat">Cape</span>
+        <select class="char-select" id="cos-cape"></select>
+      </div>
+      <div class="char-row">
+        <span class="char-stat">Hat</span>
+        <select class="char-select" id="cos-hat"></select>
+      </div>
+      <div class="char-row">
+        <span class="char-stat">Trail</span>
+        <select class="char-select" id="cos-trail"></select>
+      </div>
+      <div class="char-row">
+        <span class="char-stat">Shirt</span>
+        <select class="char-select" id="cos-shirt"></select>
+      </div>
+      <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
+    </div>
     <div class="start-wait" id="start-wait-msg">Waiting for the host to begin&hellip;</div>
   </div>
 
@@ -2147,8 +2201,12 @@
           <strong id="game-over-survived">0.0s</strong>
         </div>
         <div class="game-over-stat">
-          Longest Survived
+          Longest Survived <span id="game-over-best-diff">(Chiller)</span>
           <strong class="gold" id="game-over-best">0.0s</strong>
+        </div>
+        <div class="game-over-stat">
+          Progression Points
+          <strong id="game-over-points">0</strong>
         </div>
       </div>
       <button class="btn-try-again" id="btn-try-again" type="button">Try Again</button>
@@ -2328,6 +2386,144 @@
       const savedDifficulty = NBA_STORAGE.get('difficulty', 'chiller');
       if (Object.prototype.hasOwnProperty.call(DIFFICULTY_MULT, savedDifficulty)) difficultyId = savedDifficulty;
     }
+
+    // ===== PROGRESSION — Freaky-only points, permanent stat levels =====
+    // Crossing minute n of a Freaky run awards n points (1, then 2, then 3...).
+    // Each level is +5% for its stat, max level 10. Brian's cost curve:
+    const PROG_COSTS = [3, 5, 7, 9, 15, 21, 29, 35, 49, 99];
+    const PROG = {
+      points: 0,
+      levels: { speed: 0, jump: 0, power: 0 },
+      load() {
+        try {
+          const raw = JSON.parse(NBA_STORAGE.get('progression', ''));
+          if (raw && typeof raw === 'object') {
+            if (Number.isFinite(raw.points)) this.points = Math.max(0, raw.points | 0);
+            for (const k of ['speed', 'jump', 'power']) {
+              const v = raw.levels ? raw.levels[k] : 0;
+              if (Number.isFinite(v)) this.levels[k] = Math.min(10, Math.max(0, v | 0));
+            }
+          }
+        } catch (_) {}
+      },
+      save() {
+        try { NBA_STORAGE.set('progression', JSON.stringify({ points: this.points, levels: this.levels })); } catch (_) {}
+      },
+      statMult(stat) { return 1 + 0.05 * (this.levels[stat] || 0); },
+      effMult() { return this.statMult('power'); },
+      costFor(stat) { const l = this.levels[stat] || 0; return l >= 10 ? null : PROG_COSTS[l]; },
+      spentTotal() {
+        let s = 0;
+        for (const k of ['speed', 'jump', 'power']) for (let i = 0; i < (this.levels[k] || 0); i++) s += PROG_COSTS[i];
+        return s;
+      },
+    };
+    PROG.load();
+    const sanitizeProgLevels = (o) => {
+      const out = { speed: 0, jump: 0, power: 0 };
+      if (o && typeof o === 'object') {
+        for (const k of ['speed', 'jump', 'power']) {
+          const v = o[k];
+          if (Number.isFinite(v)) out[k] = Math.min(10, Math.max(0, v | 0));
+        }
+      }
+      return out;
+    };
+    const DIFF_NAMES = { chud: 'Chud', chiller: 'Chiller', aura: 'Aura Farmer', freaky: 'Freaky' };
+
+    // Best survival time per difficulty (persisted). The Freaky best also
+    // drives the cape/hat milestone unlocks below.
+    const bestByDiff = (() => {
+      try {
+        const raw = JSON.parse(NBA_STORAGE.get('best-by-difficulty', ''));
+        if (raw && typeof raw === 'object') {
+          const out = {};
+          for (const k of Object.keys(DIFFICULTY_MULT)) if (Number.isFinite(raw[k])) out[k] = Math.max(0, raw[k]);
+          return out;
+        }
+      } catch (_) {}
+      return {};
+    })();
+    const saveBestByDiff = () => {
+      try { NBA_STORAGE.set('best-by-difficulty', JSON.stringify(bestByDiff)); } catch (_) {}
+    };
+
+    // ===== COSMETICS — milestone flexes. Unlocks are DERIVED from the
+    // Freaky best time and progression levels, never stored; only the
+    // equipped choices persist. =====
+    const freakyBestSec = () => bestByDiff.freaky || 0;
+    const COSMETIC_DEFS = {
+      cape: [
+        { id: 'blue', name: 'Blue Cape', req: 'Survive 1 min on Freaky', unlocked: () => freakyBestSec() >= 60 },
+        { id: 'red', name: 'Red Cape', req: 'Survive 3 min on Freaky', unlocked: () => freakyBestSec() >= 180 },
+        { id: 'gold', name: 'Gold Cape', req: 'Survive 5 min on Freaky', unlocked: () => freakyBestSec() >= 300 },
+        { id: 'wings', name: 'Angel Wings', req: 'Survive 7 min on Freaky', unlocked: () => freakyBestSec() >= 420 },
+      ],
+      hat: [
+        { id: 'cap', name: 'Blue Baseball Cap', req: 'Survive 2 min on Freaky', unlocked: () => freakyBestSec() >= 120 },
+        { id: 'cowboy', name: 'Cowboy Hat', req: 'Survive 4 min on Freaky', unlocked: () => freakyBestSec() >= 240 },
+        { id: 'knight', name: 'Knight Helmet', req: 'Survive 6 min on Freaky', unlocked: () => freakyBestSec() >= 360 },
+        { id: 'horns', name: 'Flaming Devil Horns', req: 'Survive 8 min on Freaky', unlocked: () => freakyBestSec() >= 480 },
+      ],
+      trail: [
+        { id: 'flame', name: 'Orange Flame Trail', req: 'Max out Run Speed', unlocked: () => PROG.levels.speed >= 10 },
+        { id: 'dust', name: 'Green Dust Trail', req: 'Max out Jump Height', unlocked: () => PROG.levels.jump >= 10 },
+        { id: 'bolt', name: 'Lightning Trail', req: 'Max out Power-Up Effectiveness', unlocked: () => PROG.levels.power >= 10 },
+        { id: 'nextbot', name: 'Nextbot Trail', req: 'Max out ALL stats', unlocked: () => PROG.levels.speed >= 10 && PROG.levels.jump >= 10 && PROG.levels.power >= 10 },
+      ],
+    };
+    const cosmeticDef = (slot, id) => (COSMETIC_DEFS[slot] || []).find((d) => d.id === id) || null;
+    const cosmeticName = (key) => {
+      const parts = String(key).split(':');
+      const d = cosmeticDef(parts[0], parts[1]);
+      return d ? d.name : key;
+    };
+    const unlockedCosmeticIds = () => {
+      const out = new Set();
+      for (const slot of ['cape', 'hat', 'trail']) {
+        for (const d of COSMETIC_DEFS[slot]) if (d.unlocked()) out.add(`${slot}:${d.id}`);
+      }
+      return out;
+    };
+    const COSMETICS = {
+      equipped: { cape: null, hat: null, trail: null, shirt: null },
+      load() {
+        try {
+          const raw = JSON.parse(NBA_STORAGE.get('cosmetics', ''));
+          if (raw && typeof raw === 'object') {
+            for (const slot of ['cape', 'hat', 'trail']) if (typeof raw[slot] === 'string') this.equipped[slot] = raw[slot];
+            if (typeof raw.shirt === 'string') this.equipped.shirt = raw.shirt;
+          }
+        } catch (_) {}
+        this.validate();
+      },
+      validate() {
+        for (const slot of ['cape', 'hat', 'trail']) {
+          const id = this.equipped[slot];
+          if (!id) continue;
+          const d = cosmeticDef(slot, id);
+          if (!d || !d.unlocked()) this.equipped[slot] = null;
+        }
+      },
+      save() {
+        try { NBA_STORAGE.set('cosmetics', JSON.stringify(this.equipped)); } catch (_) {}
+      },
+      payload() {
+        return { cape: this.equipped.cape, hat: this.equipped.hat, trail: this.equipped.trail, shirt: this.equipped.shirt };
+      },
+    };
+    COSMETICS.load();
+    const sanitizeCosmetics = (o) => {
+      const out = { cape: null, hat: null, trail: null, shirt: null };
+      if (o && typeof o === 'object') {
+        for (const slot of ['cape', 'hat', 'trail']) {
+          if (typeof o[slot] === 'string' && cosmeticDef(slot, o[slot])) out[slot] = o[slot];
+        }
+        if (typeof o.shirt === 'string') out.shirt = o.shirt.slice(0, 80);
+      }
+      return out;
+    };
+
 
     const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark'];
     let mapChoice = 'random';
@@ -2688,6 +2884,7 @@
         const bootMat = new THREE.MeshStandardMaterial({ color: 0x4a2c1c, roughness: 0.52, metalness: 0.1 });
         const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.15 });
         const eyePupilMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.1 });
+        this.tunicMat = tunicMat;
 
         const castRec = (mesh) => {
           mesh.castShadow = true;
@@ -2937,6 +3134,115 @@
 
       triggerLand(impactSpeed) {
         this.landImpulse = Math.min(1.0, Math.abs(impactSpeed) / 14.0);
+      }
+
+      setShirt(tex, texId) {
+        if (!this.tunicMat) return;
+        if (tex) {
+          if (!this._shirtOn) { this._preShirtHex = this.tunicMat.color.getHex(); this._shirtOn = true; }
+          this.tunicMat.map = tex;
+          this.tunicMat.color.setHex(0xffffff);
+          this._shirtTexId = texId || null;
+        } else if (this._shirtOn) {
+          this.tunicMat.map = null;
+          this.tunicMat.color.setHex(this._preShirtHex != null ? this._preShirtHex : 0x243b53);
+          this._shirtOn = false;
+          this._shirtTexId = null;
+        }
+        this.tunicMat.needsUpdate = true;
+      }
+
+      applyCosmetics(cos, shirtTex) {
+        const capeId = cos && cos.cape ? cos.cape : null;
+        const hatId = cos && cos.hat ? cos.hat : null;
+        const key = `${capeId}|${hatId}`;
+        if (this._cosKey !== key) {
+          this._cosKey = key;
+          if (this._capeObj) { this.chest.remove(this._capeObj); this._capeObj = null; }
+          if (this._hatObj) { this.head.remove(this._hatObj); this._hatObj = null; }
+          const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, ...opts });
+          if (capeId === 'blue' || capeId === 'red' || capeId === 'gold') {
+            const color = capeId === 'blue' ? 0x2563eb : capeId === 'red' ? 0xdc2626 : 0xf5c542;
+            const g = new THREE.Group();
+            g.position.set(0, 0.27, -0.13);
+            const cloth = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.36, 0.66),
+              new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: capeId === 'gold' ? 0.35 : 0.02, side: THREE.DoubleSide })
+            );
+            cloth.position.y = -0.33;
+            cloth.rotation.x = 0.16;
+            g.add(cloth);
+            const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), std(0xd4a454, { metalness: 0.6, roughness: 0.3 }));
+            clasp.position.set(0, 0.01, 0.03);
+            g.add(clasp);
+            this.chest.add(g);
+            this._capeObj = g;
+          } else if (capeId === 'wings') {
+            const g = new THREE.Group();
+            g.position.set(0, 0.24, -0.12);
+            const featherMat = std(0xf8fafc, { roughness: 0.6 });
+            for (const side of [-1, 1]) {
+              const w1 = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), featherMat);
+              w1.scale.set(1, 0.3, 0.1);
+              w1.position.set(side * 0.26, 0.1, 0);
+              w1.rotation.z = side * 0.55;
+              g.add(w1);
+              const w2 = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), featherMat);
+              w2.scale.set(1, 0.26, 0.09);
+              w2.position.set(side * 0.22, -0.03, 0.01);
+              w2.rotation.z = side * 0.25;
+              g.add(w2);
+            }
+            this.chest.add(g);
+            this._capeObj = g;
+          }
+          if (hatId) {
+            const g = new THREE.Group();
+            if (hatId === 'cap') {
+              const mat = std(0x2563eb, { roughness: 0.7 });
+              const dome = new THREE.Mesh(new THREE.SphereGeometry(0.128, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mat);
+              dome.position.y = 0.145;
+              dome.scale.set(0.98, 1, 1.02);
+              g.add(dome);
+              const brim = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.014, 0.13), mat);
+              brim.position.set(0, 0.155, 0.155);
+              brim.rotation.x = -0.1;
+              g.add(brim);
+            } else if (hatId === 'cowboy') {
+              const mat = std(0x7c4a21, { roughness: 0.8 });
+              const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.016, 20), mat);
+              brim.position.y = 0.165;
+              g.add(brim);
+              const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.125, 0.14, 14), mat);
+              crown.position.y = 0.235;
+              g.add(crown);
+            } else if (hatId === 'knight') {
+              const mat = std(0xb8c0cc, { roughness: 0.32, metalness: 0.85 });
+              const helm = new THREE.Mesh(new THREE.SphereGeometry(0.138, 18, 14), mat);
+              helm.scale.set(0.95, 1.12, 1.0);
+              helm.position.y = 0.105;
+              g.add(helm);
+              const slit = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.016, 0.012), std(0x11151c, { roughness: 0.5 }));
+              slit.position.set(0, 0.125, 0.128);
+              g.add(slit);
+              const fin = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.055, 0.21), std(0xdc2626, { roughness: 0.7 }));
+              fin.position.y = 0.265;
+              g.add(fin);
+            } else if (hatId === 'horns') {
+              const mat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0xff5500, emissiveIntensity: 1.5, roughness: 0.4 });
+              for (const side of [-1, 1]) {
+                const horn = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.17, 10), mat);
+                horn.position.set(side * 0.078, 0.27, 0);
+                horn.rotation.z = side * -0.38;
+                g.add(horn);
+              }
+            }
+            this.head.add(g);
+            this._hatObj = g;
+          }
+        }
+        if (!cos || !cos.shirt) this.setShirt(null);
+        else if (shirtTex) this.setShirt(shirtTex, cos.shirt);
       }
 
       update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel, dancing, holdingShotgun }) {
@@ -6905,15 +7211,15 @@ _buildSuperSkatePark() {
 
       grantBuff(type, basePos, showBannerFn) {
         if (type === 'speed') {
-          this.activeBuffs.speed = this.durationSec;
+          this.activeBuffs.speed = this.durationSec * PROG.effMult();
           if (basePos) this.particles.spawn(basePos, 6, 0.75, 2.0, 0x22d3ee);
           if (this.audio) this.audio.playPowerUpPickup('speed');
-          if (showBannerFn) showBannerFn('Speed Surge — 10s', 1400);
+          if (showBannerFn) showBannerFn(`Speed Surge — ${Math.round(this.durationSec * PROG.effMult())}s`, 1400);
         } else {
-          this.activeBuffs.jump = this.durationSec;
+          this.activeBuffs.jump = this.durationSec * PROG.effMult();
           if (basePos) this.particles.spawn(basePos, 6, 0.75, 2.1, 0x34d399);
           if (this.audio) this.audio.playPowerUpPickup('jump');
-          if (showBannerFn) showBannerFn('High Leap — 10s', 1400);
+          if (showBannerFn) showBannerFn(`High Leap — ${Math.round(this.durationSec * PROG.effMult())}s`, 1400);
         }
       }
 
@@ -7045,8 +7351,8 @@ _buildSuperSkatePark() {
           this.activeBuffs.jump = Math.max(0, this.activeBuffs.jump - dt);
         }
 
-        controller.speedMultiplier = this.activeBuffs.speed > 0 ? 1.52 : 1.0;
-        controller.jumpMultiplier = this.activeBuffs.jump > 0 ? 1.62 : 1.0;
+        controller.speedMultiplier = PROG.statMult('speed') * (this.activeBuffs.speed > 0 ? 1 + 0.52 * PROG.statMult('power') : 1.0);
+        controller.jumpMultiplier = PROG.statMult('jump') * (this.activeBuffs.jump > 0 ? 1 + 0.62 * PROG.statMult('power') : 1.0);
 
         // Tick respawn queue
         for (let i = isGuest ? -1 : this.respawnTimers.length - 1; i >= 0; i--) {
@@ -12563,7 +12869,28 @@ _buildSuperSkatePark() {
     let elapsed = 0;
     let summitReached = false;
     let survivalTime = 0;
-    let bestSurvivalTime = 0;
+    let bestSurvivalTime = bestByDiff[difficultyId] || 0;
+    let progBanked = 0;
+    let unlockSnapshot = new Set();
+    let lastBestSaveAt = 0;
+    const activeDiffId = () => (NET.mode === 'guest' && NET.lobbyDiff) ? NET.lobbyDiff : difficultyId;
+    const recordBest = (t, force = false) => {
+      if (t > bestSurvivalTime) bestSurvivalTime = t;
+      const key = activeDiffId();
+      if (t > (bestByDiff[key] || 0)) {
+        bestByDiff[key] = t;
+        const now = performance.now();
+        if (force || now - lastBestSaveAt > 1000) { lastBestSaveAt = now; saveBestByDiff(); }
+      }
+    };
+    const refreshBestReadout = () => {
+      bestSurvivalTime = bestByDiff[activeDiffId()] || 0;
+      if (topBestVal) topBestVal.textContent = `${bestSurvivalTime.toFixed(1)}s`;
+      const lbl = document.getElementById('top-best-diff');
+      if (lbl) lbl.textContent = DIFF_NAMES[activeDiffId()] || activeDiffId();
+      const glbl = document.getElementById('game-over-best-diff');
+      if (glbl) glbl.textContent = `(${DIFF_NAMES[activeDiffId()] || activeDiffId()})`;
+    };
     let lastDreadMinute = 0;
     let blackoutCooldown = 38 + Math.random() * 32;
     let blackoutRemaining = 0;
@@ -13216,8 +13543,17 @@ _buildSuperSkatePark() {
       isGameOver = true;
       gamePhase = 'GAME_OVER';
       if (!multiplayer) timesCaught++;
-      if (survivalTime > bestSurvivalTime) {
-        bestSurvivalTime = survivalTime;
+      recordBest(survivalTime, true);
+      {
+        const nowUnlocked = unlockedCosmeticIds();
+        const fresh = [...nowUnlocked].filter((x) => !unlockSnapshot.has(x));
+        if (fresh.length) showBanner(`Unlocked: ${fresh.map(cosmeticName).join(' · ')}`, 3400);
+        unlockSnapshot = nowUnlocked;
+        const gp = document.getElementById('game-over-points');
+        if (gp) {
+          const tri = (progBanked * (progBanked + 1)) / 2;
+          gp.textContent = tri > 0 ? `${PROG.points} (+${tri} this run)` : `${PROG.points}`;
+        }
       }
 
       // Release pointer lock and clear active inputs so user can click Try Again cleanly
@@ -13312,6 +13648,8 @@ _buildSuperSkatePark() {
 
       // Reset round timers & keep bot hidden until Start + 5s countdown finishes
       survivalTime = 0;
+      progBanked = 0;
+      unlockSnapshot = unlockedCosmeticIds();
       lastDreadMinute = 0;
       blackoutRemaining = 0;
       blackoutFactor = 0;
@@ -13386,6 +13724,7 @@ _buildSuperSkatePark() {
       players: new Map(),      // id -> { id, name, alive, slot, spectator, state }
       remotes: new Map(),      // id -> RemotePlayer (everyone except me)
       sendAcc: 0,
+      lobbyDiff: null,
       spectating: false,
       spectateIdx: 0,
       spectateId: null,
@@ -13696,6 +14035,16 @@ _buildSuperSkatePark() {
         this.sinceUpdate = 0;
       }
 
+      applyCosmetics(cos) {
+        const next = cos ? { cape: cos.cape || null, hat: cos.hat || null, trail: cos.trail || null, shirt: cos.shirt || null } : null;
+        const key = next ? `${next.cape}|${next.hat}|${next.shirt}` : '';
+        this.cosmetics = next;
+        if (this._cosKey === key) return;
+        this._cosKey = key;
+        if (!next) { this.rig.applyCosmetics(null, null); return; }
+        this.rig.applyCosmetics(next, next.shirt ? getBotTexture(next.shirt) : null);
+      }
+
       setName(name) {
         if (name === this.name) return;
         this.name = name;
@@ -13838,6 +14187,8 @@ _buildSuperSkatePark() {
       al: p.alive ? 1 : 0,
       s: p.slot,
       sp: p.spectator ? 1 : 0,
+      pg: p.id === 'host' ? { ...PROG.levels } : (p.prog || null),
+      cs: p.id === 'host' ? COSMETICS.payload() : (p.cos || null),
     }));
 
     const syncDifficultyUI = () => {
@@ -13852,6 +14203,7 @@ _buildSuperSkatePark() {
         btn.disabled = guest;
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
+      refreshBestReadout();
     };
 
     const syncMapUI = () => {
@@ -13898,6 +14250,250 @@ _buildSuperSkatePark() {
       });
     }
 
+    // ===== CHARACTER MENU — spend points, respec, equip flexes =====
+    const botTexCache = new Map();
+    const botTexPending = new Set();
+    const getBotTexture = (id) => {
+      if (!id) return null;
+      if (botTexCache.has(id)) return botTexCache.get(id);
+      if (botTexPending.has(id)) return null;
+      const entry = MediaLibrary.find('bots', id);
+      if (!entry) return null;
+      botTexPending.add(id);
+      (async () => {
+        try {
+          const img = libraryImageCache.get(entry.id) || await loadLibraryImage(entry.url);
+          libraryImageCache.set(entry.id, img);
+          const tex = new THREE.CanvasTexture(img);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          botTexCache.set(id, tex);
+          applyLocalCosmetics();
+          for (const r of NET.remotes.values()) {
+            if (r.cosmetics && r.cosmetics.shirt === id) r.applyCosmetics(r.cosmetics);
+          }
+        } catch (_) {}
+        botTexPending.delete(id);
+      })();
+      return null;
+    };
+
+    const applyLocalCosmetics = () => {
+      COSMETICS.validate();
+      const eq = COSMETICS.equipped;
+      humanRig.applyCosmetics(eq, eq.shirt ? getBotTexture(eq.shirt) : null);
+    };
+
+    const announceProgression = () => {
+      if (NET.mode === 'host') {
+        const hp = NET.players.get('host');
+        if (hp) { hp.prog = { ...PROG.levels }; hp.cos = COSMETICS.payload(); }
+        broadcastLobby();
+      } else if (NET.mode === 'guest' && NET.hostConn) {
+        safeSend(NET.hostConn, { t: 'prog', prog: { ...PROG.levels }, cos: COSMETICS.payload() });
+      }
+    };
+
+    const fillCosSelect = (sel, slot) => {
+      if (!sel) return;
+      const defs = COSMETIC_DEFS[slot];
+      const sig = defs.map((d) => (d.unlocked() ? '1' : '0')).join('') + '|' + (COSMETICS.equipped[slot] || '');
+      if (sel._sig === sig) { sel.value = COSMETICS.equipped[slot] || ''; return; }
+      sel._sig = sig;
+      sel.innerHTML = '';
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'None';
+      sel.appendChild(none);
+      for (const d of defs) {
+        const o = document.createElement('option');
+        o.value = d.id;
+        const un = d.unlocked();
+        o.textContent = un ? d.name : `${d.name} — locked (${d.req})`;
+        o.disabled = !un;
+        sel.appendChild(o);
+      }
+      sel.value = COSMETICS.equipped[slot] || '';
+    };
+
+    const fillShirtSelect = (sel) => {
+      if (!sel) return;
+      const sig = `${MediaLibrary.bots.length}|${COSMETICS.equipped.shirt || ''}`;
+      if (sel._sig === sig) { sel.value = COSMETICS.equipped.shirt || ''; return; }
+      sel._sig = sig;
+      sel.innerHTML = '';
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'Default shirt';
+      sel.appendChild(none);
+      for (const b of MediaLibrary.bots) {
+        const o = document.createElement('option');
+        o.value = b.id;
+        o.textContent = b.name;
+        sel.appendChild(o);
+      }
+      sel.value = COSMETICS.equipped.shirt || '';
+    };
+
+    const refreshCharMenu = () => {
+      COSMETICS.validate();
+      const pts = document.getElementById('char-points');
+      if (pts) pts.textContent = `${PROG.points}`;
+      for (const stat of ['speed', 'jump', 'power']) {
+        const lvl = PROG.levels[stat];
+        const lvlEl = document.getElementById(`lvl-${stat}`);
+        if (lvlEl) lvlEl.textContent = `Lv ${lvl}/10 (+${lvl * 5}%)`;
+        const cost = PROG.costFor(stat);
+        const costEl = document.getElementById(`cost-${stat}`);
+        if (costEl) costEl.textContent = cost === null ? 'MAX' : `${cost} pts`;
+        const btn = document.getElementById(`up-${stat}`);
+        if (btn) btn.disabled = cost === null || PROG.points < cost;
+      }
+      const respec = document.getElementById('char-respec');
+      if (respec) respec.disabled = PROG.spentTotal() === 0;
+      fillCosSelect(document.getElementById('cos-cape'), 'cape');
+      fillCosSelect(document.getElementById('cos-hat'), 'hat');
+      fillCosSelect(document.getElementById('cos-trail'), 'trail');
+      fillShirtSelect(document.getElementById('cos-shirt'));
+    };
+
+    for (const stat of ['speed', 'jump', 'power']) {
+      const btn = document.getElementById(`up-${stat}`);
+      if (btn) btn.addEventListener('click', () => {
+        const cost = PROG.costFor(stat);
+        if (cost === null || PROG.points < cost) return;
+        PROG.points -= cost;
+        PROG.levels[stat] += 1;
+        PROG.save();
+        applyLocalCosmetics();
+        refreshCharMenu();
+        announceProgression();
+      });
+    }
+    {
+      const respecBtn = document.getElementById('char-respec');
+      if (respecBtn) respecBtn.addEventListener('click', () => {
+        PROG.points += PROG.spentTotal();
+        PROG.levels = { speed: 0, jump: 0, power: 0 };
+        PROG.save();
+        applyLocalCosmetics();
+        refreshCharMenu();
+        announceProgression();
+      });
+    }
+    for (const slot of ['cape', 'hat', 'trail']) {
+      const sel = document.getElementById(`cos-${slot}`);
+      if (sel) sel.addEventListener('change', () => {
+        const v = sel.value || null;
+        const d = v ? cosmeticDef(slot, v) : null;
+        if (v && (!d || !d.unlocked())) { refreshCharMenu(); return; }
+        COSMETICS.equipped[slot] = v;
+        COSMETICS.save();
+        applyLocalCosmetics();
+        refreshCharMenu();
+        announceProgression();
+      });
+    }
+    {
+      const shirtSel = document.getElementById('cos-shirt');
+      if (shirtSel) shirtSel.addEventListener('change', () => {
+        COSMETICS.equipped.shirt = shirtSel.value || null;
+        COSMETICS.save();
+        applyLocalCosmetics();
+        announceProgression();
+      });
+    }
+    refreshCharMenu();
+    applyLocalCosmetics();
+
+    // ===== COSMETIC TRAILS (local player + remote players) =====
+    const trailTmpV = new THREE.Vector3();
+    const nbSprites = [];
+    const spawnNextbotSprite = (pos) => {
+      if (!MediaLibrary.bots.length) return;
+      const entry = MediaLibrary.bots[(Math.random() * MediaLibrary.bots.length) | 0];
+      const tex = getBotTexture(entry.id);
+      if (!tex) return;
+      let s = nbSprites.find((x) => x.life <= 0);
+      if (!s) {
+        if (nbSprites.length >= 40) return;
+        s = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })), life: 0, max: 0.7 };
+        s.sprite.scale.set(0.36, 0.36, 1);
+        s.sprite.visible = false;
+        scene.add(s.sprite);
+        nbSprites.push(s);
+      }
+      s.sprite.material.map = tex;
+      s.sprite.material.needsUpdate = true;
+      s.sprite.position.set(pos.x, pos.y + 1.05, pos.z);
+      s.sprite.visible = true;
+      s.life = s.max;
+    };
+
+    const spawnTrailFor = (trailId, pos, vel, grounded, buffed, dt, fx) => {
+      const hSpeed = Math.hypot(vel.x, vel.z);
+      fx.acc = (fx.acc || 0) + dt;
+      if (trailId === 'flame') {
+        if (hSpeed > 2 && grounded && fx.acc > 0.05) {
+          fx.acc = 0;
+          particles.spawn(trailTmpV.set(pos.x, pos.y + 0.12, pos.z), 2, 0.22, 1.1, 0xff7a1a);
+          particles.spawn(trailTmpV.set(pos.x, pos.y + 0.12, pos.z), 1, 0.18, 1.5, 0xffc233);
+        }
+      } else if (trailId === 'dust') {
+        if (fx.wasGrounded && !grounded && vel.y > 2) {
+          particles.spawn(trailTmpV.set(pos.x, pos.y + 0.08, pos.z), 10, 0.42, 0.7, 0x4ade80);
+          particles.spawn(trailTmpV.set(pos.x, pos.y + 0.08, pos.z), 4, 0.3, 0.5, 0xbbf7d0);
+        }
+      } else if (trailId === 'bolt') {
+        if (buffed && fx.acc > 0.06) {
+          fx.acc = 0;
+          const a = Math.random() * Math.PI * 2;
+          particles.spawn(trailTmpV.set(pos.x + Math.cos(a) * 0.3, pos.y + 0.7 + Math.random() * 0.8, pos.z + Math.sin(a) * 0.3), 2, 0.12, 0.3, 0xfacc15);
+          particles.spawn(trailTmpV.set(pos.x, pos.y + 1.0, pos.z), 1, 0.35, 0.2, 0xa5f3fc);
+        }
+      } else if (trailId === 'nextbot') {
+        if (hSpeed > 1.5 && fx.acc > 0.14) {
+          fx.acc = 0;
+          spawnNextbotSprite(pos);
+        }
+      }
+      fx.wasGrounded = grounded;
+    };
+
+    const localFx = {};
+    let fxSlowAcc = 0;
+    const updateCosmeticFX = (dt) => {
+      if (gamePhase === 'ACTIVE' && !isGameOver && COSMETICS.equipped.trail) {
+        spawnTrailFor(
+          COSMETICS.equipped.trail,
+          controller.position,
+          controller.velocity,
+          controller.grounded,
+          powerUps.activeBuffs.speed > 0 || powerUps.activeBuffs.jump > 0,
+          dt,
+          localFx
+        );
+      }
+      for (const r of NET.remotes.values()) {
+        if (!r.cosmetics || !r.cosmetics.trail || !r.alive || !r.hasState) continue;
+        if (!r._fx) r._fx = {};
+        spawnTrailFor(r.cosmetics.trail, r.pos, r.vel, r.grounded, false, dt, r._fx);
+      }
+      for (const s of nbSprites) {
+        if (s.life <= 0) continue;
+        s.life -= dt;
+        if (s.life <= 0) { s.sprite.visible = false; continue; }
+        s.sprite.material.opacity = (s.life / s.max) * 0.9;
+        s.sprite.position.y += dt * 0.25;
+      }
+      fxSlowAcc += dt;
+      if (fxSlowAcc > 1.0) {
+        fxSlowAcc = 0;
+        const sid = COSMETICS.equipped.shirt;
+        if (sid && humanRig._shirtTexId !== sid) applyLocalCosmetics();
+      }
+    };
+
+
     const renderRoomPanel = () => {
       syncDifficultyUI();
       syncMapUI();
@@ -13930,6 +14526,12 @@ _buildSuperSkatePark() {
           tag.className = 'room-tag';
           tag.textContent = 'next rd';
           li.appendChild(tag);
+        }
+        if (p.prog) {
+          const lv = document.createElement('span');
+          lv.className = 'room-tag';
+          lv.textContent = `SPD ${p.prog.speed} · JMP ${p.prog.jump} · POW ${p.prog.power}`;
+          li.appendChild(lv);
         }
         if (NET.mode === 'host' && p.id !== 'host') {
           const kick = document.createElement('button');
@@ -14181,7 +14783,7 @@ _buildSuperSkatePark() {
 
     function broadcastLobby() {
       if (NET.mode !== 'host') return;
-      broadcast({ t: 'lobby', players: lobbyList(), phase: gamePhase, diff: BOT_CONFIG.preset });
+      broadcast({ t: 'lobby', players: lobbyList(), phase: gamePhase, diff: BOT_CONFIG.preset, pdiff: difficultyId });
       renderRoomPanel();
     }
 
@@ -14276,7 +14878,7 @@ _buildSuperSkatePark() {
         NET.myId = 'host';
         NET.myName = name;
         NET.players.clear();
-        NET.players.set('host', { id: 'host', name, alive: true, slot: 0, spectator: false, state: null });
+        NET.players.set('host', { id: 'host', name, alive: true, slot: 0, spectator: false, state: null, prog: { ...PROG.levels }, cos: COSMETICS.payload() });
         setMenuStatus('');
         enterArenaFromMenu();
         restartRound();
@@ -14344,9 +14946,10 @@ _buildSuperSkatePark() {
         const slot = nextFreeSlot();
         const lateJoin = gamePhase !== 'PRE_START';
         NET.guests.set(id, { conn, id });
-        NET.players.set(id, { id, name, alive: !lateJoin, slot, spectator: lateJoin, state: null });
+        NET.players.set(id, { id, name, alive: !lateJoin, slot, spectator: lateJoin, state: null, prog: sanitizeProgLevels(msg.prog), cos: sanitizeCosmetics(msg.cos) });
         const r = ensureRemote(id, name, slot);
         r.alive = !lateJoin;
+        if (NET.players.get(id).cos) r.applyCosmetics(NET.players.get(id).cos);
         safeSend(conn, {
           t: 'welcome',
           id,
@@ -14359,6 +14962,7 @@ _buildSuperSkatePark() {
           media: currentMedia,
           map: activeRoundMap,
           diff: BOT_CONFIG.preset,
+          pdiff: difficultyId,
           pu: powerUps.serialize(),
           sg: shotgun.serialize(),
           players: lobbyList(),
@@ -14368,6 +14972,17 @@ _buildSuperSkatePark() {
         return;
       }
       if (!NET.guests.has(id)) return;
+      if (msg.t === 'prog') {
+        const p = NET.players.get(id);
+        if (p) {
+          p.prog = sanitizeProgLevels(msg.prog);
+          p.cos = sanitizeCosmetics(msg.cos);
+          const r = NET.remotes.get(id);
+          if (r) r.applyCosmetics(p.cos);
+        }
+        broadcastLobby();
+        return;
+      }
       if (msg.t === 'ps') {
         const p = NET.players.get(id);
         if (!p || !finite(msg.x) || !finite(msg.y) || !finite(msg.z)) return;
@@ -14467,7 +15082,7 @@ _buildSuperSkatePark() {
         if (NET.peer !== peer) return;
         const conn = peer.connect(`nba-room-${code}`, { reliable: true });
         NET.hostConn = conn;
-        conn.on('open', () => safeSend(conn, { t: 'join', name }));
+        conn.on('open', () => safeSend(conn, { t: 'join', name, prog: { ...PROG.levels }, cos: COSMETICS.payload() }));
         conn.on('data', (msg) => {
           if (NET.peer !== peer) return;
           if (msg && msg.t === 'welcome' && !welcomed) {
@@ -14527,11 +15142,14 @@ _buildSuperSkatePark() {
           slot: (e.s | 0) % MAX_PLAYERS,
           spectator: Boolean(e.sp),
           state: prev ? prev.state : null,
+          prog: e.pg ? sanitizeProgLevels(e.pg) : (prev ? prev.prog : null),
+          cos: e.cs ? sanitizeCosmetics(e.cs) : (prev ? prev.cos : null),
         };
         NET.players.set(e.id, p);
         if (e.id !== NET.myId) {
           const r = ensureRemote(e.id, p.name, p.slot);
           r.alive = p.alive;
+          if (p.cos) r.applyCosmetics(p.cos);
         }
       }
       for (const id of [...NET.players.keys()]) {
@@ -14563,6 +15181,8 @@ _buildSuperSkatePark() {
           enterArenaFromMenu();
           restartRound();
           guestApplyDifficulty(msg.diff);
+          NET.lobbyDiff = typeof msg.pdiff === 'string' && DIFFICULTY_MULT[msg.pdiff] ? msg.pdiff : null;
+          refreshBestReadout();
           applyMediaPick(msg.media);
           powerUps.applySync(msg.pu);
           shotgun.applySync(msg.sg);
@@ -14595,6 +15215,8 @@ _buildSuperSkatePark() {
           if (NET.mode !== 'guest') return;
           applyLobbyPlayers(msg.players);
           guestApplyDifficulty(msg.diff);
+          NET.lobbyDiff = typeof msg.pdiff === 'string' && DIFFICULTY_MULT[msg.pdiff] ? msg.pdiff : NET.lobbyDiff;
+          refreshBestReadout();
           renderRoomPanel();
           break;
         case 'w':
@@ -14623,7 +15245,7 @@ _buildSuperSkatePark() {
         survivalTime = msg.st;
         guestMotion = msg.st;
         guestMotionStamp = performance.now();
-        if (survivalTime > bestSurvivalTime) bestSurvivalTime = survivalTime;
+        recordBest(survivalTime);
       }
       if (finite(msg.bo)) blackoutRemaining = msg.bo;
       if (Array.isArray(msg.pl)) {
@@ -14982,6 +15604,7 @@ _buildSuperSkatePark() {
           shotgun.update(dt, elapsed, spectating ? null : controller.position, GUEST_SHOTGUN_NET, false);
         }
         if (isHost || isGuest) updateRemotePlayers(dt);
+        updateCosmeticFX(dt);
 
         const viewPos = (isHost || isGuest) ? getViewPos() : controller.position;
         cameraRig.update(
@@ -15027,7 +15650,7 @@ _buildSuperSkatePark() {
         if (!isHost && !isGuest) {
           if (botSpawned && BOT_CONFIG.active && chaser.graceTimer <= 0) {
             survivalTime += dt;
-            if (survivalTime > bestSurvivalTime) bestSurvivalTime = survivalTime;
+            recordBest(survivalTime);
 
             if (closestDist < 1.15 && !goldenImmunityActive()) {
               triggerGameOver();
@@ -15036,10 +15659,26 @@ _buildSuperSkatePark() {
         } else if (isHost && botSpawned && chaser.graceTimer <= 0) {
           // Host-authoritative catch check for every living player
           survivalTime += dt;
-          if (survivalTime > bestSurvivalTime) bestSurvivalTime = survivalTime;
+          recordBest(survivalTime);
           if (!goldenImmunityActive()) {
             for (const t of hostTargets) {
               if (closestActiveBotDist(t.pos) < 1.15) markCaught(t.id);
+            }
+          }
+        }
+
+        // Progression points — Freaky Mode only. Crossing minute n awards
+        // n points (1, then 2, then 3...), so longer runs pay out faster.
+        {
+          const effDiff = isGuest ? NET.lobbyDiff : difficultyId;
+          if (effDiff === 'freaky' && gamePhase === 'ACTIVE' && !isGameOver) {
+            const mins = Math.floor(survivalTime / 60);
+            while (progBanked < mins) {
+              progBanked += 1;
+              PROG.points += progBanked;
+              PROG.save();
+              showBanner(`+${progBanked} Progression Point${progBanked === 1 ? '' : 's'} — ${PROG.points} banked`, 1500);
+              refreshCharMenu();
             }
           }
         }
@@ -15452,6 +16091,8 @@ _buildSuperSkatePark() {
       updateMediaLabels();
       syncDifficultyUI();
       syncMapUI();
+      refreshCharMenu();
+      applyLocalCosmetics();
       refreshTryAgainButton();
       inputPlayerName.value = NBA_STORAGE.get('player-name', '');
 
