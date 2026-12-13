@@ -2270,23 +2270,38 @@
     };
 
     const BOT_PRESETS = {
-      casual: { label: 'Casual', speed: 6.2, accel: 20.0, intercept: 0.15, refresh: 0.40, jumpPrecision: 0.85 },
-      standard: { label: 'Standard', speed: 8.2, accel: 28.0, intercept: 0.45, refresh: 0.18, jumpPrecision: 0.94 },
-      relentless: { label: 'Relentless', speed: 9.4, accel: 36.0, intercept: 0.72, refresh: 0.14, jumpPrecision: 0.98 },
-      nightmare: { label: 'Nightmare', speed: 10.8, accel: 46.0, intercept: 0.95, refresh: 0.08, jumpPrecision: 1.0 },
-    };
+          casual: { label: 'Casual', speed: 6.2, accel: 20.0, intercept: 0.15, refresh: 0.40, jumpPrecision: 0.85 },
+          standard: { label: 'Standard', speed: 8.2, accel: 28.0, intercept: 0.45, refresh: 0.18, jumpPrecision: 0.94 },
+          relentless: { label: 'Relentless', speed: 9.4, accel: 36.0, intercept: 0.72, refresh: 0.14, jumpPrecision: 0.98 },
+          nightmare: { label: 'Nightmare', speed: 10.8, accel: 46.0, intercept: 0.95, refresh: 0.08, jumpPrecision: 1.0 },
+        };
 
-    const BOT_CONFIG = {
-      active: true,
-      preset: 'standard',
-      speed: BOT_PRESETS.standard.speed,
-      accel: BOT_PRESETS.standard.accel,
-      intercept: BOT_PRESETS.standard.intercept,
-      refresh: BOT_PRESETS.standard.refresh,
-      jumpPrecision: BOT_PRESETS.standard.jumpPrecision,
-      showPath: false,
-      audioEnabled: true,
-    };
+        const BOT_CONFIG = {
+          active: true,
+          preset: 'standard',
+          speed: BOT_PRESETS.standard.speed,
+          accel: BOT_PRESETS.standard.accel,
+          intercept: BOT_PRESETS.standard.intercept,
+          refresh: BOT_PRESETS.standard.refresh,
+          jumpPrecision: BOT_PRESETS.standard.jumpPrecision,
+          showPath: false,
+          audioEnabled: true,
+          // Pathfinding, prediction & swarm-budget knobs
+          predictLanding: true,
+          interceptMaxLead: 0.90,
+          airLungeEnabled: true,
+          maxAStarExpansions: 1600,
+          astarHeuristicWeight: 1.15,
+          repathBudgetPerFrame: 4,
+          pathCacheTtl: 0.25,
+          jumpCostMult: 1.15,
+          dropCostMult: 0.85,
+          rampCostMult: 0.94,
+          stuckCheckInterval: 0.40,
+          stuckMinMove: 0.35,
+          oscillationWindow: 0.85,
+          flankPenalty: 14.0,
+        };
 
     // =========================================================================
     // 1B. LOCAL PERSISTENCE (nba- prefixed keys only)
@@ -8678,7 +8693,7 @@ _buildSuperSkatePark() {
       }
     }
 
-    // =========================================================================
+// =========================================================================
     // 8C. HYBRID COLLISION-VERIFIED GROUND NAVGRID + 3D PARKOUR A* GRAPH
     // =========================================================================
     class MinHeap {
@@ -8707,8 +8722,8 @@ _buildSuperSkatePark() {
           let i = 0;
           const n = this.data.length;
           while (true) {
-            let l = (i << 1) + 1;
-            let r = l + 1;
+            const l = (i << 1) + 1;
+            const r = l + 1;
             let smallest = i;
             if (l < n && this.data[l].f < this.data[smallest].f) smallest = l;
             if (r < n && this.data[r].f < this.data[smallest].f) smallest = r;
@@ -8729,6 +8744,13 @@ _buildSuperSkatePark() {
         this.nodeMap = new Map();
         this.adj = new Map();
         this.edgePenalties = new Map();
+        this._edgeLookup = new Map();
+        this._spatial = new Map();
+        this._spatialCell = 4.0;
+        this._pathCache = new Map();
+        this._frameStamp = -1;
+        this._frameRepaths = 0;
+        this._bounds = { minX: -47.5, maxX: 47.5, minZ: -47.5, maxZ: 47.5 };
         this.rebuild('castle');
       }
 
@@ -8738,11 +8760,99 @@ _buildSuperSkatePark() {
         this.nodeMap = new Map();
         this.adj = new Map();
         this.edgePenalties = new Map();
+        this._edgeLookup = new Map();
+        this._spatial = new Map();
+        this._pathCache = new Map();
+        this._frameStamp = -1;
+        this._frameRepaths = 0;
+
+        this._bounds = this._computePlayableBounds();
         this._buildGroundNavGrid();
-        if (mode === 'castle') this._buildParkourGraph();
-        else if (mode === 'cathedral' || mode === 'hollow' || mode === 'backrooms' || mode === 'garage' || mode === 'skatepark') { this._buildCityParkour(); this._buildAutoParkour(); this._dockDeclaredNodes(); this._stitchVerticalLinks(); this._stitchWideLinks(); }
-        else this._buildAutoParkour();
-        this._stitchAutoDrops();
+
+        if (mode === 'castle') {
+          this._buildRampNodes();
+          this._buildParkourGraph();
+          this._stitchUniversalDrops();
+        } else {
+          if (typeof world !== 'undefined' && world && Array.isArray(world.cityNodes) && world.cityNodes.length > 0) {
+            this._buildCityParkour();
+          }
+          this._buildAutoParkour();
+          this._buildRampNodes();
+          this._dockDeclaredNodes();
+          this._stitchVerticalLinks();
+          this._stitchWideLinks();
+          this._stitchUniversalDrops();
+        }
+      }
+
+      beginRepathBudget(nowSec, isPriority = false) {
+        if (nowSec - this._frameStamp > 0.004 || nowSec < this._frameStamp) {
+          this._frameStamp = nowSec;
+          this._frameRepaths = 0;
+        }
+        const budget = Math.max(1, BOT_CONFIG.repathBudgetPerFrame || 4);
+        if (!isPriority && this._frameRepaths >= budget) return false;
+        this._frameRepaths++;
+        return true;
+      }
+
+      _computePlayableBounds() {
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const b of this.physics.boxes) {
+          const w = b.maxX - b.minX;
+          const d = b.maxZ - b.minZ;
+          if (b.maxY <= 0.65 && w >= 6 && d >= 6) {
+            if (b.minX < minX) minX = b.minX;
+            if (b.maxX > maxX) maxX = b.maxX;
+            if (b.minZ < minZ) minZ = b.minZ;
+            if (b.maxZ > maxZ) maxZ = b.maxZ;
+          }
+        }
+        for (const r of this.physics.ramps) {
+          if (r.minX < minX) minX = r.minX;
+          if (r.maxX > maxX) maxX = r.maxX;
+          if (r.minZ < minZ) minZ = r.minZ;
+          if (r.maxZ > maxZ) maxZ = r.maxZ;
+        }
+        if (!isFinite(minX) || maxX - minX < 10 || maxZ - minZ < 10) {
+          return { minX: -47.5, maxX: 47.5, minZ: -47.5, maxZ: 47.5 };
+        }
+        return {
+          minX: Math.max(-120, minX + 1.5),
+          maxX: Math.min(120, maxX - 1.5),
+          minZ: Math.max(-120, minZ + 1.5),
+          maxZ: Math.min(120, maxZ - 1.5),
+        };
+      }
+
+      _addToSpatial(node) {
+        const cx = Math.floor(node.pos.x / this._spatialCell);
+        const cz = Math.floor(node.pos.z / this._spatialCell);
+        const key = `${cx},${cz}`;
+        let bucket = this._spatial.get(key);
+        if (!bucket) {
+          bucket = [];
+          this._spatial.set(key, bucket);
+        }
+        bucket.push(node);
+      }
+
+      _querySpatial(x, z, radius) {
+        const c = this._spatialCell;
+        const minCx = Math.floor((x - radius) / c);
+        const maxCx = Math.floor((x + radius) / c);
+        const minCz = Math.floor((z - radius) / c);
+        const maxCz = Math.floor((z + radius) / c);
+        const out = [];
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          for (let cz = minCz; cz <= maxCz; cz++) {
+            const bucket = this._spatial.get(`${cx},${cz}`);
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
+          }
+        }
+        return out;
       }
 
       reachableStats(origin) {
@@ -8763,439 +8873,59 @@ _buildSuperSkatePark() {
         return { nodes: this.nodes.length, reachable: seen.size };
       }
 
-
-
-      _buildCityParkour() {
-        const nodes = world.cityNodes || [];
-        const edges = world.cityEdges || [];
-        // Declared graphs are authored blind, and a lying edge is worse than
-        // a missing one: a "walk" edge across a void or a ramp edge through
-        // a wall sends bots marching off ledges. Validate every node and
-        // edge against the real physics before admitting it; the auto
-        // parkour net (built alongside) fills the gaps with geometry-true
-        // nodes and links.
-        const kept = new Set();
-        for (const n of nodes) {
-          const g = this.physics.getGroundHeightBelow(n.x, n.z, n.y + 0.6, 0.3);
-          if (!isFinite(g) || Math.abs(n.y - g) > 0.6) continue;
-          if (!this.physics.hasHeadroom(n.x, g + 0.05, n.z, 0.34, 1.7)) continue;
-          this.addNode(n.id, n.x, g, n.z);
-          kept.add(n.id);
-        }
-        for (const e of edges) {
-          const a = this.nodeMap.get(e[0]);
-          const b = this.nodeMap.get(e[1]);
-          if (!a || !b) continue;
-          const type = e[2] || 'walk';
-          const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
-          const dy = b.pos.y - a.pos.y;
-          if (type === 'jump') {
-            if (hd > 5.0 || dy > 2.2) continue;
-            if (dy < -1.2) { this.addEdge(e[0], e[1], 'drop', false); continue; }
-            this.addEdge(e[0], e[1], 'jump', true);
-          } else if (type === 'drop') {
-            if (dy > -0.4 || hd > 6.5) continue;
-            this.addEdge(e[0], e[1], 'drop', false);
-          } else {
-            if (!this.hasWalkCorridor(a.pos, b.pos, 0.3)) {
-              // Profile fallback for authored ramp/walk/stair edges: the
-              // corridor check hard-rejects any edge whose endpoints differ
-              // by more than 1.85m, which kills honest helical ramp chains
-              // (the parking garage) even though the ground profile between
-              // the nodes is one continuous surface. Re-test the real
-              // profile; only a continuous ramp-shaped profile is admitted,
-              // so lying edges (void crossings, through-geometry) still die.
-              if ((type !== 'ramp' && type !== 'walk' && type !== 'stair') || !this._profileContinuous(a.pos, b.pos)) continue;
-            }
-            this._addDeclaredEdge(e[0], e[1], type, a.pos, b.pos);
-          }
-        }
-        for (const n of nodes) {
-          if (!n.foot || !kept.has(n.id)) continue;
-          this._stitchToGround(n.id, 8, 4, 'walk', true);
-        }
-      }
-
-      // Dock validated declared nodes onto the auto parkour net wherever
-      // the real ground profile between them is one continuous surface
-      // (the same _profileContinuous test as the declared-edge fallback).
-      // Needed when a deck's only authored link is one long ramp edge and
-      // the nearest auto node sits more than a stitch-length from the deck
-      // node (the parking garage's helical ramps): the graph is connected,
-      // but a bot repathing mid-ramp finds every route leads back through
-      // the ramp base and flip-flops at the ramp foot forever. Docks give
-      // the net forward exits at ramp tops and deck edges. Only
-      // profile-continuous pairs are linked, so pits, voids and parapets
-      // still separate levels.
-      // Admit a declared walk/ramp/stair edge, subdividing long edges
-      // with intermediate nodes sampled onto the real ground profile
-      // (~3m apart). A bot repathing mid-edge otherwise finds start
-      // nodes only at the edge's far ends (or off-route entirely, where
-      // stacked decks leave the auto net sampling the roof above), and
-      // the path it gets routes it back toward the edge's start — on the
-      // garage's decks and ramps that flip-flops the bot in place.
-      // Waypoints on the route itself keep every repath moving forward.
-      _addDeclaredEdge(aId, bId, type, aPos, bPos) {
-        const hd = Math.hypot(bPos.x - aPos.x, bPos.z - aPos.z);
-        if (hd <= 4.5) { this.addEdge(aId, bId, type, true); return; }
-        const count = Math.floor(hd / 3.0);
-        // Subdivide only when the real ground tracks the straight chord
-        // between the endpoints at every waypoint: on a piecewise profile
-        // (flat deck breaking into a ramp, a crest, a step) a chord-height
-        // waypoint floats off the surface and a bot told to walk to it
-        // stops and jumps in place forever. Non-tracking edges stay whole.
-        const mids = [];
-        for (let k = 1; k <= count; k++) {
-          const t = k / (count + 1);
-          const px = aPos.x + (bPos.x - aPos.x) * t;
-          const pz = aPos.z + (bPos.z - aPos.z) * t;
-          const expected = aPos.y + (bPos.y - aPos.y) * t;
-          const gy = this.physics.getGroundHeightBelow(px, pz, Math.max(aPos.y, bPos.y) + 0.3, 0.16);
-          if (!isFinite(gy) || Math.abs(gy - expected) > 0.5) { this.addEdge(aId, bId, type, true); return; }
-          mids.push({ px, pz, gy });
-        }
-        let prevId = aId;
-        for (let k = 0; k < mids.length; k++) {
-          const midId = `sub_${aId}_${bId}_${k + 1}`;
-          if (!this.nodeMap.has(midId)) this.addNode(midId, mids[k].px, mids[k].gy, mids[k].pz);
-          this.addEdge(prevId, midId, type, true);
-          prevId = midId;
-        }
-        this.addEdge(prevId, bId, type, true);
-      }
-
-      _dockDeclaredNodes() {
-        const declared = world.cityNodes || [];
-        if (!declared.length) return;
-        const declaredIds = new Set(declared.map((n) => n.id));
-        for (const n of declared) {
-          const a = this.nodeMap.get(n.id);
-          if (!a) continue;
-          const linked = new Set((this.adj.get(a.id) || []).map((e) => e.to));
-          const candidates = [];
-          for (const b of this.nodes) {
-            if (b === a || b.layer === 'ground' || declaredIds.has(b.id)) continue;
-            if (linked.has(b.id)) continue;
-            const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
-            if (hd < 0.4 || hd > 8.0) continue;
-            if (Math.abs(b.pos.y - a.pos.y) > 2.2) continue;
-            candidates.push({ b, hd });
-          }
-          candidates.sort((p, q) => p.hd - q.hd);
-          let tested = 0;
-          for (const { b } of candidates) {
-            if (tested >= 24) break;
-            tested++;
-            if (!this._profileContinuous(a.pos, b.pos)) continue;
-            this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.16 ? 'ramp' : 'walk', true);
-            linked.add(b.id);
-          }
-        }
-      }
-
-      _buildAutoParkour() {
-        const step = 2.6;
-        const nodes = [];
-        for (let x = -46; x <= 46; x += step) {
-          for (let z = -46; z <= 46; z += step) {
-            const gy = this.physics.getGroundHeightBelow(x, z, 18, 0.32);
-            if (gy < 0.75) continue;
-            if (!this.physics.hasHeadroom(x, gy + 0.08, z, 0.34, 1.62, true)) continue;
-            const id = `p_${nodes.length}`;
-            nodes.push(this.addNode(id, x, gy, z, 'parkour'));
-          }
-        }
-        for (let i = 0; i < nodes.length; i++) {
-          const a = nodes[i];
-          for (let j = i + 1; j < nodes.length; j++) {
-            const b = nodes[j];
-            const dx = a.pos.x - b.pos.x;
-            const dz = a.pos.z - b.pos.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist > 3.8 || dist < 0.2) continue;
-            const dy = b.pos.y - a.pos.y;
-            if (Math.abs(dy) <= 0.55 && this.hasWalkCorridor(a.pos, b.pos, 0.28)) {
-              this.addEdge(a.id, b.id, Math.abs(dy) > 0.16 ? 'ramp' : 'walk', true);
-            } else if (dy > 0.2 && dy <= 1.2 && dist < 3.2) {
-              this.addEdge(a.id, b.id, 'jump', true);
-            } else if (dy < -0.2 && dy >= -1.2 && dist < 3.2) {
-              this.addEdge(a.id, b.id, 'jump', true);
-            }
-          }
-          if (a.pos.y < 2.4) this._stitchToGround(a.id, 5.2, 3, 'walk', true);
-          else this._stitchToGround(a.id, 6.2, 2, 'jump', false);
-        }
-        for (const n of nodes) {
-          if (n.pos.y < 1.4) continue;
-          const candidates = [];
-          for (const gn of this.groundNodes) {
-            const d = Math.hypot(gn.pos.x - n.pos.x, gn.pos.z - n.pos.z);
-            if (d >= 1.8 && d <= 7.5) candidates.push({ gn, d });
-          }
-          candidates.sort((a, b) => a.d - b.d);
-          let added = 0;
-          for (const c of candidates) {
-            if (!this._isDropClear(n.pos, c.gn.pos)) continue;
-            this.addEdge(n.id, c.gn.id, 'drop', false, 0.9);
-            added++;
-            if (added >= 2) break;
-          }
-        }
-      }
-
-      // Vertical stitching for the authored maps (cathedral / hollow lane).
-      // Their floors are islands to the other passes: level rises of
-      // 2.8-3.2m exceed the auto net's walk (0.55) and jump (1.2) link caps,
-      // and the corridor check rejects real stairs/ramps whose samples step
-      // too coarsely, so validated declared nodes can end up with no route
-      // in at all. Profile the REAL ground between nearby node pairs on
-      // different levels and admit the link the geometry supports: a
-      // smooth profile is a ramp/stair, one clean wall step is a jump, a
-      // clear fall is a one-way drop.
-      _stitchVerticalLinks() {
-        const CELL = 3.4;
-        const cells = new Map();
-        const ckey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-        for (const n of this.nodes) {
-          const k = ckey(n.pos.x, n.pos.z);
-          let arr = cells.get(k);
-          if (!arr) { arr = []; cells.set(k, arr); }
-          arr.push(n);
-        }
-        const connected = new Set();
-        for (const [id, edges] of this.adj) {
-          for (const e of edges) connected.add(`${id}|${e.to}`);
-        }
-        const tried = new Set();
-        for (const a of this.nodes) {
-          const cx = Math.floor(a.pos.x / CELL);
-          const cz = Math.floor(a.pos.z / CELL);
-          for (let ox = -1; ox <= 1; ox++) {
-            for (let oz = -1; oz <= 1; oz++) {
-              const arr = cells.get(`${cx + ox},${cz + oz}`);
-              if (!arr) continue;
-              for (const b of arr) {
-                if (b === a) continue;
-                const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
-                if (tried.has(pairKey)) continue;
-                tried.add(pairKey);
-                if (connected.has(`${a.id}|${b.id}`) || connected.has(`${b.id}|${a.id}`)) continue;
-                const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
-                if (hd < 0.05 || hd > CELL) continue;
-                // Same-level docking: a declared node whose authored edges
-                // were all pruned still sits on a real floor next to auto
-                // nodes; without a dock it stays an island even though the
-                // net around it is fully connected.
-                if (Math.abs(b.pos.y - a.pos.y) <= 0.55) {
-                  if (this.hasWalkCorridor(a.pos, b.pos, 0.28)) {
-                    this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.16 ? 'ramp' : 'walk', true);
-                  }
-                  continue;
-                }
-                const lo = a.pos.y <= b.pos.y ? a : b;
-                const hi = lo === a ? b : a;
-                const dy = hi.pos.y - lo.pos.y;
-                if (dy < 0.2) continue;
-                this._profileLink(lo, hi, hd, dy);
-              }
-            }
-          }
-        }
-      }
-
-      // Wide pass: authored ramps and gap jumps span farther than 3.4m
-      // (the triforium access ramp climbs 4.2m over an 11m run, sampled by
-      // the auto grid in ~5m hops; the sky-pedestal jumps are 6.05m). The
-      // same profile test decides, just over a longer baseline: a smooth
-      // profile is a ramp, one clean step is a jump, and a clean void with
-      // no mid-level ground is a gap jump. The trajectory solver and the
-      // failed-jump ledger police any link physics disagrees with.
-      _stitchWideLinks() {
-        const CELL = 6.6;
-        const cells = new Map();
-        const ckey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-        for (const n of this.nodes) {
-          const k = ckey(n.pos.x, n.pos.z);
-          let arr = cells.get(k);
-          if (!arr) { arr = []; cells.set(k, arr); }
-          arr.push(n);
-        }
-        const connected = new Set();
-        for (const [id, edges] of this.adj) {
-          for (const e of edges) connected.add(`${id}|${e.to}`);
-        }
-        const tried = new Set();
-        for (const a of this.nodes) {
-          const cx = Math.floor(a.pos.x / CELL);
-          const cz = Math.floor(a.pos.z / CELL);
-          for (let ox = -1; ox <= 1; ox++) {
-            for (let oz = -1; oz <= 1; oz++) {
-              const arr = cells.get(`${cx + ox},${cz + oz}`);
-              if (!arr) continue;
-              for (const b of arr) {
-                if (b === a) continue;
-                const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
-                if (tried.has(pairKey)) continue;
-                tried.add(pairKey);
-                if (connected.has(`${a.id}|${b.id}`) || connected.has(`${b.id}|${a.id}`)) continue;
-                const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
-                if (hd <= 3.4 || hd > CELL) continue;
-                const lo = a.pos.y <= b.pos.y ? a : b;
-                const hi = lo === a ? b : a;
-                const dy = hi.pos.y - lo.pos.y;
-                if (dy <= 0.55 || dy > 3.6) continue;
-                this._profileLinkWide(lo, hi, hd, dy);
-              }
-            }
-          }
-        }
-      }
-
-      _profileLinkWide(lo, hi, hd, dy) {
-        const steps = Math.max(2, Math.ceil(hd / 0.4));
-        const prof = [lo.pos.y];
-        let complete = true;
-        let midLevel = false;
-        for (let i = 1; i < steps; i++) {
-          const t = i / steps;
-          const px = lo.pos.x + (hi.pos.x - lo.pos.x) * t;
-          const pz = lo.pos.z + (hi.pos.z - lo.pos.z) * t;
-          const gy = this.physics.getGroundHeightBelow(px, pz, hi.pos.y + 0.3, 0.16);
-          // Ground far below the lower node is void for this link: the
-          // nave floor 9m under a sky-pedestal gap is not a step, and
-          // counting it as one masked the gap as a down-then-up profile.
-          if (!isFinite(gy) || gy < lo.pos.y - 1.5) { complete = false; prof.push(null); continue; }
-          if (gy > lo.pos.y + 0.35 && gy < hi.pos.y - 0.35) midLevel = true;
-          prof.push(gy);
-        }
-        if (!complete) {
-          // Clean void between the two levels: a running gap jump. Only
-          // from an elevated launch pad: the ledge trigger that fires a
-          // gap jump needs the bot above ground, and from a ground anchor
-          // the repath snap-back strands the bot mid-approach (it never
-          // gets inside trigger range of the far node).
-          if (!midLevel && dy <= 2.2 && lo.pos.y >= 0.7) this.addEdge(lo.id, hi.id, 'jump', true);
-          return;
-        }
-        prof.push(hi.pos.y);
-        let maxUp = 0;
-        let maxDown = 0;
-        let bigSteps = 0;
-        let bigStepSize = 0;
-        let bigStepIdx = -1;
-        for (let i = 1; i < prof.length; i++) {
-          const d = prof[i] - prof[i - 1];
-          if (d > maxUp) maxUp = d;
-          if (d < maxDown) maxDown = d;
-          if (d > 0.62) { bigSteps++; bigStepSize = d; bigStepIdx = i; }
-        }
-        if (maxUp <= 0.62 && maxDown >= -0.62) {
-          this.addEdge(lo.id, hi.id, 'ramp', true);
-        } else if (bigSteps === 1 && bigStepSize >= dy - 0.45 && maxDown >= -0.35 && dy >= 0.5 && dy <= 2.2) {
-          // The wall step must sit within launch-trigger range of BOTH
-          // ends: ~2.4m of the target (standoff) and ~2.65m of the launch
-          // anchor. A step farther from the anchor is a hillside, not a
-          // wall: the bot's approach is blocked by the slope itself and
-          // repath snap-back deadlocks it against the ramp side (Hollow
-          // Lane's garage ramps). Those pairs belong to the foot route.
-          const stepToTarget = hd * (1 - bigStepIdx / steps);
-          const anchorToStep = hd * (bigStepIdx / steps);
-          if (stepToTarget <= 2.4 && anchorToStep <= 2.65) this.addEdge(lo.id, hi.id, 'jump', true);
-        }
-      }
-
-      // Sampled ground-profile continuity test between two node
-      // positions, sharing _profileLink's sampling. True only when the
-      // real ground forms one continuous ramp-shaped surface: every sample
-      // present, no void dips (profile never falls more than 0.5m below
-      // the lower endpoint's level), no single step up or down over 0.62m,
-      // and the profile arrives at the higher node's level. A void
-      // crossing collapses to the floor mid-segment and fails the dip
-      // test; a through-geometry crossing spikes a >0.62m step or drops
-      // the profile off the far side and fails too.
-      _profileContinuous(aPos, bPos) {
-        const lo = aPos.y <= bPos.y ? aPos : bPos;
-        const hi = lo === aPos ? bPos : aPos;
-        const hd = Math.hypot(hi.x - lo.x, hi.z - lo.z);
-        if (hd < 0.05) return Math.abs(hi.y - lo.y) <= 0.62;
-        const steps = Math.max(2, Math.ceil(hd / 0.4));
-        let prev = lo.y;
-        for (let i = 1; i <= steps; i++) {
-          let gy;
-          if (i === steps) {
-            gy = hi.y;
-          } else {
-            const t = i / steps;
-            const px = lo.x + (hi.x - lo.x) * t;
-            const pz = lo.z + (hi.z - lo.z) * t;
-            gy = this.physics.getGroundHeightBelow(px, pz, hi.y + 0.3, 0.16);
-            if (!isFinite(gy)) return false;
-          }
-          if (gy < lo.y - 0.5) return false;
-          const d = gy - prev;
-          if (d > 0.62 || d < -0.62) return false;
-          prev = gy;
-        }
-        return true;
-      }
-
-      _profileLink(lo, hi, hd, dy) {
-        const steps = Math.max(2, Math.ceil(hd / 0.4));
-        const prof = [lo.pos.y];
-        let complete = true;
-        for (let i = 1; i < steps; i++) {
-          const t = i / steps;
-          const px = lo.pos.x + (hi.pos.x - lo.pos.x) * t;
-          const pz = lo.pos.z + (hi.pos.z - lo.pos.z) * t;
-          const gy = this.physics.getGroundHeightBelow(px, pz, hi.pos.y + 0.3, 0.16);
-          if (!isFinite(gy)) { complete = false; break; }
-          prof.push(gy);
-        }
-        if (complete) {
-          prof.push(hi.pos.y);
-          let maxUp = 0;
-          let maxDown = 0;
-          let bigSteps = 0;
-          let bigStepSize = 0;
-          for (let i = 1; i < prof.length; i++) {
-            const d = prof[i] - prof[i - 1];
-            if (d > maxUp) maxUp = d;
-            if (d < maxDown) maxDown = d;
-            if (d > 0.62) { bigSteps++; bigStepSize = d; }
-          }
-          if (maxUp <= 0.62 && maxDown >= -0.62) {
-            this.addEdge(lo.id, hi.id, 'ramp', true);
-            return;
-          }
-          if (bigSteps === 1 && bigStepSize >= dy - 0.45 && maxDown >= -0.35 && dy >= 0.5 && dy <= 2.2) {
-            this.addEdge(lo.id, hi.id, 'jump', true);
-            return;
-          }
-        }
-        if (dy >= 0.5 && dy <= 7.0 && this._isDropClear(hi.pos, lo.pos)) {
-          this.addEdge(hi.id, lo.id, 'drop', false);
-        }
-      }
-
       addNode(id, x, y, z, layer = 'parkour') {
+        const existing = this.nodeMap.get(id);
+        if (existing) return existing;
         const node = { id, pos: new THREE.Vector3(x, y, z), layer };
         this.nodes.push(node);
         if (layer === 'ground') this.groundNodes.push(node);
         this.nodeMap.set(id, node);
         this.adj.set(id, []);
+        this._addToSpatial(node);
         return node;
       }
 
+      _edgeTypeBias(type) {
+        if (type === 'jump') return BOT_CONFIG.jumpCostMult ?? 1.15;
+        if (type === 'drop') return BOT_CONFIG.dropCostMult ?? 0.85;
+        if (type === 'ramp' || type === 'stair') return BOT_CONFIG.rampCostMult ?? 0.94;
+        return 1.0;
+      }
+
+      _insertDirectedEdge(fromId, toId, type, cost) {
+        const key = `${fromId}->${toId}`;
+        const existing = this._edgeLookup.get(key);
+        if (existing) {
+          if (cost < existing.cost || (existing.type === 'jump' && (type === 'walk' || type === 'ramp'))) {
+            existing.type = type;
+            existing.cost = cost;
+          }
+          return;
+        }
+        const edge = { to: toId, type, cost };
+        this.adj.get(fromId).push(edge);
+        this._edgeLookup.set(key, edge);
+      }
+
       addEdge(fromId, toId, type = 'walk', bidir = true, costMult = 1.0) {
+        if (fromId === toId) return;
         const a = this.nodeMap.get(fromId);
         const b = this.nodeMap.get(toId);
         if (!a || !b) return;
         const dist = a.pos.distanceTo(b.pos);
-        const typeBias = type === 'jump' ? 1.15 : (type === 'drop' ? 0.88 : (type === 'ramp' ? 0.96 : 1.0));
-        const cost = dist * typeBias * costMult;
-        this.adj.get(fromId).push({ to: toId, type, cost });
+        const cost = dist * this._edgeTypeBias(type) * costMult;
+        this._insertDirectedEdge(fromId, toId, type, cost);
         if (bidir) {
-          this.adj.get(toId).push({ to: fromId, type, cost });
+          let revType = type;
+          if (type === 'jump') {
+            const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+            const dy = b.pos.y - a.pos.y;
+            if (dy >= 0.7 && hd <= 2.8 && this._isDropClear(b.pos, a.pos)) {
+              revType = 'drop';
+            }
+          }
+          const revCost = dist * this._edgeTypeBias(revType) * costMult;
+          this._insertDirectedEdge(toId, fromId, revType, revCost);
         }
       }
 
@@ -9204,12 +8934,63 @@ _buildSuperSkatePark() {
         this.edgePenalties.set(key, performance.now() * 0.001 + durationSec);
       }
 
+      _isJumpArcClear(aPos, bPos) {
+        const dx = bPos.x - aPos.x;
+        const dz = bPos.z - aPos.z;
+        const apexY = Math.max(aPos.y, bPos.y) + 1.15;
+        const samples = 5;
+        for (let i = 1; i <= samples; i++) {
+          const s = i / (samples + 1);
+          const cx = aPos.x + dx * s;
+          const cz = aPos.z + dz * s;
+          const baseY = THREE.MathUtils.lerp(aPos.y, bPos.y, s);
+          const cy = baseY + 4 * s * (1 - s) * Math.max(0.45, apexY - baseY);
+          if (!this.physics.hasHeadroom(cx, cy + 0.08, cz, 0.30, 1.55, true)) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      _sampleSurfacesAt(x, z, minY = 0.68, maxY = 22.0) {
+        const heights = [];
+        const r = 0.22;
+        for (const b of this.physics.boxes) {
+          if (b.dynamic) continue;
+          if (b.maxY < minY || b.maxY > maxY) continue;
+          if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) {
+            heights.push(b.maxY);
+          }
+        }
+        for (const rm of this.physics.ramps) {
+          if (x >= rm.minX - 0.1 && x <= rm.maxX + 0.1 && z >= rm.minZ - 0.1 && z <= rm.maxZ + 0.1) {
+            const ry = this.physics.getRampSurfaceY(rm, x, z);
+            if (ry >= minY && ry <= maxY) heights.push(ry);
+          }
+        }
+        if (heights.length === 0) return heights;
+        heights.sort((a, b) => a - b);
+        const dedup = [];
+        for (const y of heights) {
+          if (dedup.length === 0 || y - dedup[dedup.length - 1] > 0.42) {
+            if (this.physics.hasHeadroom(x, y + 0.08, z, 0.34, 1.62, true)) {
+              dedup.push(y);
+            }
+          } else if (this.physics.hasHeadroom(x, y + 0.08, z, 0.34, 1.62, true)) {
+            dedup[dedup.length - 1] = y;
+          }
+        }
+        return dedup;
+      }
+
       isPointWalkableGround(x, z, radius = 0.44) {
-        if (Math.abs(x) > 48.0 || Math.abs(z) > 48.0) return null;
-        // Avoid placing ground grid cells directly under/inside solid ramps
+        const b = this._bounds;
+        if (x < b.minX - 0.5 || x > b.maxX + 0.5 || z < b.minZ - 0.5 || z > b.maxZ + 0.5) return null;
+        // Exclude tall ramp undersides while allowing low ramp entrances to blend seamlessly
         for (const r of this.physics.ramps) {
-          if (x >= r.minX - 0.35 && x <= r.maxX + 0.35 && z >= r.minZ - 0.35 && z <= r.maxZ + 0.35) {
-            return null;
+          if (x >= r.minX - 0.3 && x <= r.maxX + 0.3 && z >= r.minZ - 0.3 && z <= r.maxZ + 0.3) {
+            const ry = this.physics.getRampSurfaceY(r, x, z);
+            if (ry > 0.45) return null;
           }
         }
         const gy = this.physics.getGroundHeightBelow(x, z, 0.56, 0.2);
@@ -9222,7 +9003,7 @@ _buildSuperSkatePark() {
         const dx = bPos.x - aPos.x;
         const dz = bPos.z - aPos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 0.05) return true;
+        if (dist < 0.05) return Math.abs(bPos.y - aPos.y) <= 0.6;
         if (Math.abs(bPos.y - aPos.y) > 1.85) return false;
 
         const nx = -dz / dist;
@@ -9235,11 +9016,9 @@ _buildSuperSkatePark() {
           const px = aPos.x + dx * t;
           const pz = aPos.z + dz * t;
 
-          // Center support check
           const gy = this.physics.getGroundHeightBelow(px, pz, prevY + 0.52, 0.16);
-          if (gy < -0.5 || Math.abs(gy - prevY) > 0.52) return false;
+          if (!isFinite(gy) || gy < -0.5 || Math.abs(gy - prevY) > 0.52) return false;
 
-          // 3-lane capsule clearance check (center + left/right shoulders)
           const offsets = [0, radius * 0.78, -radius * 0.78];
           for (const off of offsets) {
             const sx = px + nx * off;
@@ -9250,17 +9029,20 @@ _buildSuperSkatePark() {
           }
           prevY = gy;
         }
-        return true;
+        return Math.abs(prevY - bPos.y) <= 0.65;
       }
 
       _buildGroundNavGrid() {
-        const step = 2.5;
-        const minC = -47.5;
-        const maxC = 47.5;
+        const span = Math.max(this._bounds.maxX - this._bounds.minX, this._bounds.maxZ - this._bounds.minZ);
+        const step = span > 115 ? 3.0 : 2.5;
+        const minX = this._bounds.minX;
+        const maxX = this._bounds.maxX;
+        const minZ = this._bounds.minZ;
+        const maxZ = this._bounds.maxZ;
         const grid = new Map();
 
-        for (let x = minC; x <= maxC + 0.01; x += step) {
-          for (let z = minC; z <= maxC + 0.01; z += step) {
+        for (let x = minX; x <= maxX + 0.01; x += step) {
+          for (let z = minZ; z <= maxZ + 0.01; z += step) {
             const rx = Math.round(x * 10) / 10;
             const rz = Math.round(z * 10) / 10;
             const gy = this.isPointWalkableGround(rx, rz, 0.44);
@@ -9287,12 +9069,9 @@ _buildSuperSkatePark() {
             const neighbor = grid.get(`${nx},${nz}`);
             if (!neighbor) continue;
             if (Math.abs(node.pos.y - neighbor.pos.y) > 0.46) continue;
-
-            // For diagonals, require both orthogonal cells to prevent corner squeezing
             if (ox !== 0 && oz !== 0) {
               if (!grid.has(`${nx},${cz}`) || !grid.has(`${cx},${nz}`)) continue;
             }
-
             if (this.hasWalkCorridor(node.pos, neighbor.pos, 0.38)) {
               this.addEdge(node.id, neighbor.id, 'walk', true, 1.0);
             }
@@ -9300,26 +9079,451 @@ _buildSuperSkatePark() {
         }
       }
 
-      _stitchToGround(nodeId, maxRadius = 4.8, maxLinks = 4, type = 'walk', bidir = true) {
+      _stitchNodeToSameLevel(nodeId, maxRadius = 4.8, maxLinks = 4) {
         const src = this.nodeMap.get(nodeId);
         if (!src) return;
+        const nearby = this._querySpatial(src.pos.x, src.pos.z, maxRadius);
         const candidates = [];
-        for (const gn of this.groundNodes) {
-          const d = Math.hypot(gn.pos.x - src.pos.x, gn.pos.z - src.pos.z);
-          if (d <= maxRadius && d > 0.1) {
-            candidates.push({ gn, d });
-          }
+        for (const n of nearby) {
+          if (n.id === nodeId) continue;
+          if (Math.abs(n.pos.y - src.pos.y) > 0.65) continue;
+          const d = Math.hypot(n.pos.x - src.pos.x, n.pos.z - src.pos.z);
+          if (d <= maxRadius && d > 0.15) candidates.push({ n, d });
         }
         candidates.sort((a, b) => a.d - b.d);
         let linked = 0;
         for (const c of candidates) {
-          if (type === 'walk' && !this.hasWalkCorridor(src.pos, c.gn.pos, 0.34)) continue;
+          if (!this.hasWalkCorridor(src.pos, c.n.pos, 0.32) && !this._profileContinuous(src.pos, c.n.pos)) continue;
+          const type = Math.abs(c.n.pos.y - src.pos.y) > 0.16 ? 'ramp' : 'walk';
+          this.addEdge(nodeId, c.n.id, type, true, 1.0);
+          linked++;
+          if (linked >= maxLinks) break;
+        }
+      }
+
+      _buildRampNodes() {
+        const ramps = this.physics.ramps;
+        if (!ramps || ramps.length === 0) return;
+
+        for (let ri = 0; ri < ramps.length; ri++) {
+          const r = ramps[ri];
+          const dx = r.maxX - r.minX;
+          const dz = r.maxZ - r.minZ;
+          const alongX = r.slopeDir === '+x' || r.slopeDir === '-x';
+          const len = alongX ? dx : dz;
+          const width = alongX ? dz : dx;
+          if (len < 0.6 || width < 0.5) continue;
+
+          const laneCount = width >= 7.0 ? 3 : (width >= 4.2 ? 2 : 1);
+          const samplesAlong = Math.max(2, Math.ceil(len / 2.4));
+
+          for (let li = 0; li < laneCount; li++) {
+            const latFrac = laneCount === 1 ? 0.5 : (0.22 + (0.56 * li) / (laneCount - 1));
+            const chain = [];
+
+            for (let si = -1; si <= samplesAlong + 1; si++) {
+              let s;
+              if (si === -1) s = -0.45 / len;
+              else if (si === samplesAlong + 1) s = 1 + 0.45 / len;
+              else s = si / samplesAlong;
+
+              let px, pz;
+              if (r.slopeDir === '+x') {
+                px = r.minX + s * dx;
+                pz = r.minZ + latFrac * dz;
+              } else if (r.slopeDir === '-x') {
+                px = r.maxX - s * dx;
+                pz = r.minZ + latFrac * dz;
+              } else if (r.slopeDir === '+z') {
+                px = r.minX + latFrac * dx;
+                pz = r.minZ + s * dz;
+              } else {
+                px = r.minX + latFrac * dx;
+                pz = r.maxZ - s * dz;
+              }
+
+              const expectedY = THREE.MathUtils.lerp(r.baseY, r.topY, THREE.MathUtils.clamp(s, 0, 1));
+              const gy = this.physics.getGroundHeightBelow(px, pz, expectedY + 0.45, 0.22);
+              if (!isFinite(gy) || Math.abs(gy - expectedY) > 0.65) continue;
+              if (!this.physics.hasHeadroom(px, gy + 0.08, pz, 0.32, 1.62, true)) continue;
+
+              const id = `rmp_${ri}_${li}_${si + 1}`;
+              const node = this.addNode(id, px, gy, pz, gy <= 0.45 ? 'ground' : 'parkour');
+              chain.push(node);
+            }
+
+            for (let k = 1; k < chain.length; k++) {
+              const a = chain[k - 1];
+              const b = chain[k];
+              if (this._profileContinuous(a.pos, b.pos)) {
+                this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.14 ? 'ramp' : 'walk', true);
+              }
+            }
+
+            if (chain.length > 0) {
+              this._stitchNodeToSameLevel(chain[0].id, 5.2, 4);
+              this._stitchNodeToSameLevel(chain[chain.length - 1].id, 5.2, 4);
+            }
+          }
+        }
+      }
+
+      _buildCityParkour() {
+        const nodes = (typeof world !== 'undefined' && world && world.cityNodes) ? world.cityNodes : [];
+        const edges = (typeof world !== 'undefined' && world && world.cityEdges) ? world.cityEdges : [];
+        const kept = new Set();
+        for (const n of nodes) {
+          const g = this.physics.getGroundHeightBelow(n.x, n.z, n.y + 0.6, 0.3);
+          if (!isFinite(g) || Math.abs(n.y - g) > 0.6) continue;
+          if (!this.physics.hasHeadroom(n.x, g + 0.05, n.z, 0.34, 1.7)) continue;
+          this.addNode(n.id, n.x, g, n.z);
+          kept.add(n.id);
+        }
+        for (const e of edges) {
+          const a = this.nodeMap.get(e[0]);
+          const b = this.nodeMap.get(e[1]);
+          if (!a || !b) continue;
+          const type = e[2] || 'walk';
+          const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+          const dy = b.pos.y - a.pos.y;
+          if (type === 'jump') {
+            if (hd > 5.2 || dy > 2.2) continue;
+            if (dy < -1.2) { this.addEdge(e[0], e[1], 'drop', false); continue; }
+            this.addEdge(e[0], e[1], 'jump', true);
+          } else if (type === 'drop') {
+            if (dy > -0.4 || hd > 6.5) continue;
+            this.addEdge(e[0], e[1], 'drop', false);
+          } else {
+            if (!this.hasWalkCorridor(a.pos, b.pos, 0.3)) {
+              if ((type !== 'ramp' && type !== 'walk' && type !== 'stair') || !this._profileContinuous(a.pos, b.pos)) continue;
+            }
+            this._addDeclaredEdge(e[0], e[1], type, a.pos, b.pos);
+          }
+        }
+        for (const n of nodes) {
+          if (!n.foot || !kept.has(n.id)) continue;
+          this._stitchToGround(n.id, 8.0, 4, 'walk', true);
+        }
+      }
+
+      _addDeclaredEdge(aId, bId, type, aPos, bPos) {
+        const hd = Math.hypot(bPos.x - aPos.x, bPos.z - aPos.z);
+        if (hd <= 4.5) { this.addEdge(aId, bId, type, true); return; }
+        const count = Math.floor(hd / 3.0);
+        const mids = [];
+        for (let k = 1; k <= count; k++) {
+          const t = k / (count + 1);
+          const px = aPos.x + (bPos.x - aPos.x) * t;
+          const pz = aPos.z + (bPos.z - aPos.z) * t;
+          const expected = aPos.y + (bPos.y - aPos.y) * t;
+          const gy = this.physics.getGroundHeightBelow(px, pz, expected + 0.55, 0.16);
+          if (!isFinite(gy) || Math.abs(gy - expected) > 0.55) { this.addEdge(aId, bId, type, true); return; }
+          mids.push({ px, pz, gy });
+        }
+        let prevId = aId;
+        for (let k = 0; k < mids.length; k++) {
+          const midId = `sub_${aId}_${bId}_${k + 1}`;
+          if (!this.nodeMap.has(midId)) this.addNode(midId, mids[k].px, mids[k].gy, mids[k].pz);
+          this.addEdge(prevId, midId, type, true);
+          prevId = midId;
+        }
+        this.addEdge(prevId, bId, type, true);
+      }
+
+      _dockDeclaredNodes() {
+        const declared = (typeof world !== 'undefined' && world && world.cityNodes) ? world.cityNodes : [];
+        if (!declared.length) return;
+        const declaredIds = new Set(declared.map((n) => n.id));
+        for (const n of declared) {
+          const a = this.nodeMap.get(n.id);
+          if (!a) continue;
+          const nearby = this._querySpatial(a.pos.x, a.pos.z, 8.0);
+          const candidates = [];
+          for (const b of nearby) {
+            if (b === a || b.layer === 'ground' || declaredIds.has(b.id)) continue;
+            if (this._edgeLookup.has(`${a.id}->${b.id}`)) continue;
+            const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+            if (hd < 0.4 || hd > 8.0) continue;
+            if (Math.abs(b.pos.y - a.pos.y) > 2.2) continue;
+            candidates.push({ b, hd });
+          }
+          candidates.sort((p, q) => p.hd - q.hd);
+          let tested = 0;
+          for (const { b } of candidates) {
+            if (tested >= 20) break;
+            tested++;
+            if (!this._profileContinuous(a.pos, b.pos)) continue;
+            this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.16 ? 'ramp' : 'walk', true);
+          }
+        }
+      }
+
+      _buildAutoParkour() {
+        const span = Math.max(this._bounds.maxX - this._bounds.minX, this._bounds.maxZ - this._bounds.minZ);
+        const step = span > 115 ? 3.2 : 2.6;
+        const autoNodes = [];
+
+        for (let x = this._bounds.minX + 1; x <= this._bounds.maxX - 1; x += step) {
+          for (let z = this._bounds.minZ + 1; z <= this._bounds.maxZ - 1; z += step) {
+            const surfaces = this._sampleSurfacesAt(x, z, 0.70, 22.0);
+            for (const gy of surfaces) {
+              const id = `p_${autoNodes.length}`;
+              autoNodes.push(this.addNode(id, x, gy, z, 'parkour'));
+            }
+          }
+        }
+
+        for (let i = 0; i < autoNodes.length; i++) {
+          const a = autoNodes[i];
+          const nearby = this._querySpatial(a.pos.x, a.pos.z, 4.0);
+          for (const b of nearby) {
+            if (b === a || b.layer === 'ground') continue;
+            if (a.id >= b.id) continue;
+            const dist = Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z);
+            if (dist > 3.9 || dist < 0.25) continue;
+            const dy = b.pos.y - a.pos.y;
+            if (Math.abs(dy) <= 0.55 && this.hasWalkCorridor(a.pos, b.pos, 0.28)) {
+              this.addEdge(a.id, b.id, Math.abs(dy) > 0.16 ? 'ramp' : 'walk', true);
+            } else if (Math.abs(dy) > 0.2 && Math.abs(dy) <= 1.25 && dist < 3.2) {
+              if (this._isJumpArcClear(a.pos, b.pos)) {
+                const lo = a.pos.y <= b.pos.y ? a : b;
+                const hi = lo === a ? b : a;
+                this.addEdge(lo.id, hi.id, 'jump', true);
+              }
+            }
+          }
+          if (a.pos.y < 2.2) {
+            this._stitchToGround(a.id, 5.2, 3, 'walk', true);
+          }
+        }
+      }
+
+      _stitchVerticalLinks() {
+        const CELL = 3.5;
+        const tried = new Set();
+        for (const a of this.nodes) {
+          if (a.layer === 'ground') continue;
+          const nearby = this._querySpatial(a.pos.x, a.pos.z, CELL);
+          for (const b of nearby) {
+            if (b === a) continue;
+            const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+            if (tried.has(pairKey)) continue;
+            tried.add(pairKey);
+            if (this._edgeLookup.has(`${a.id}->${b.id}`) || this._edgeLookup.has(`${b.id}->${a.id}`)) continue;
+            const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+            if (hd < 0.05 || hd > CELL) continue;
+
+            if (Math.abs(b.pos.y - a.pos.y) <= 0.55) {
+              if (this.hasWalkCorridor(a.pos, b.pos, 0.28)) {
+                this.addEdge(a.id, b.id, Math.abs(b.pos.y - a.pos.y) > 0.16 ? 'ramp' : 'walk', true);
+              }
+              continue;
+            }
+            const lo = a.pos.y <= b.pos.y ? a : b;
+            const hi = lo === a ? b : a;
+            const dy = hi.pos.y - lo.pos.y;
+            if (dy < 0.2) continue;
+            this._profileLink(lo, hi, hd, dy);
+          }
+        }
+      }
+
+      _stitchWideLinks() {
+        const CELL = 6.6;
+        const tried = new Set();
+        for (const a of this.nodes) {
+          if (a.layer === 'ground') continue;
+          if ((this.adj.get(a.id) || []).length >= 6) continue;
+          const nearby = this._querySpatial(a.pos.x, a.pos.z, CELL);
+          for (const b of nearby) {
+            if (b === a) continue;
+            const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+            if (tried.has(pairKey)) continue;
+            tried.add(pairKey);
+            if (this._edgeLookup.has(`${a.id}->${b.id}`) || this._edgeLookup.has(`${b.id}->${a.id}`)) continue;
+            const hd = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+            if (hd <= 3.4 || hd > CELL) continue;
+            const lo = a.pos.y <= b.pos.y ? a : b;
+            const hi = lo === a ? b : a;
+            const dy = hi.pos.y - lo.pos.y;
+            if (dy <= 0.55 || dy > 3.6) continue;
+            this._profileLinkWide(lo, hi, hd, dy);
+          }
+        }
+      }
+
+      _profileLinkWide(lo, hi, hd, dy) {
+        const steps = Math.max(2, Math.ceil(hd / 0.45));
+        const prof = [lo.pos.y];
+        let complete = true;
+        let midLevel = false;
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const px = lo.pos.x + (hi.pos.x - lo.pos.x) * t;
+          const pz = lo.pos.z + (hi.pos.z - lo.pos.z) * t;
+          const gy = this.physics.getGroundHeightBelow(px, pz, hi.pos.y + 0.3, 0.16);
+          if (!isFinite(gy) || gy < lo.pos.y - 1.5) { complete = false; prof.push(null); continue; }
+          if (gy > lo.pos.y + 0.35 && gy < hi.pos.y - 0.35) midLevel = true;
+          prof.push(gy);
+        }
+        if (!complete) {
+          if (!midLevel && dy <= 2.2 && lo.pos.y >= 0.7 && this._isJumpArcClear(lo.pos, hi.pos)) {
+            this.addEdge(lo.id, hi.id, 'jump', true);
+          }
+          return;
+        }
+        prof.push(hi.pos.y);
+        let maxUp = 0, maxDown = 0, bigSteps = 0, bigStepSize = 0, bigStepIdx = -1;
+        for (let i = 1; i < prof.length; i++) {
+          const d = prof[i] - prof[i - 1];
+          if (d > maxUp) maxUp = d;
+          if (d < maxDown) maxDown = d;
+          if (d > 0.62) { bigSteps++; bigStepSize = d; bigStepIdx = i; }
+        }
+        if (maxUp <= 0.62 && maxDown >= -0.62) {
+          this.addEdge(lo.id, hi.id, 'ramp', true);
+        } else if (bigSteps === 1 && bigStepSize >= dy - 0.45 && maxDown >= -0.35 && dy >= 0.5 && dy <= 2.2) {
+          const stepToTarget = hd * (1 - bigStepIdx / steps);
+          const anchorToStep = hd * (bigStepIdx / steps);
+          if (stepToTarget <= 2.4 && anchorToStep <= 2.65 && this._isJumpArcClear(lo.pos, hi.pos)) {
+            this.addEdge(lo.id, hi.id, 'jump', true);
+          }
+        }
+      }
+
+      _profileContinuous(aPos, bPos) {
+        const lo = aPos.y <= bPos.y ? aPos : bPos;
+        const hi = lo === aPos ? bPos : aPos;
+        const hd = Math.hypot(hi.x - lo.x, hi.z - lo.z);
+        if (hd < 0.05) return Math.abs(hi.y - lo.y) <= 0.62;
+        const steps = Math.max(2, Math.ceil(hd / 0.45));
+        let prev = lo.y;
+        for (let i = 1; i <= steps; i++) {
+          let gy;
+          if (i === steps) {
+            gy = hi.y;
+          } else {
+            const t = i / steps;
+            const px = lo.x + (hi.x - lo.x) * t;
+            const pz = lo.z + (hi.z - lo.z) * t;
+            gy = this.physics.getGroundHeightBelow(px, pz, hi.y + 0.35, 0.16);
+            if (!isFinite(gy)) return false;
+          }
+          if (gy < lo.y - 0.5) return false;
+          const d = gy - prev;
+          if (d > 0.62 || d < -0.62) return false;
+          prev = gy;
+        }
+        return true;
+      }
+
+      _profileLink(lo, hi, hd, dy) {
+        const steps = Math.max(2, Math.ceil(hd / 0.45));
+        const prof = [lo.pos.y];
+        let complete = true;
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const px = lo.pos.x + (hi.pos.x - lo.pos.x) * t;
+          const pz = lo.pos.z + (hi.pos.z - lo.pos.z) * t;
+          const gy = this.physics.getGroundHeightBelow(px, pz, hi.pos.y + 0.3, 0.16);
+          if (!isFinite(gy)) { complete = false; break; }
+          prof.push(gy);
+        }
+        if (complete) {
+          prof.push(hi.pos.y);
+          let maxUp = 0, maxDown = 0, bigSteps = 0, bigStepSize = 0;
+          for (let i = 1; i < prof.length; i++) {
+            const d = prof[i] - prof[i - 1];
+            if (d > maxUp) maxUp = d;
+            if (d < maxDown) maxDown = d;
+            if (d > 0.62) { bigSteps++; bigStepSize = d; }
+          }
+          if (maxUp <= 0.62 && maxDown >= -0.62) {
+            this.addEdge(lo.id, hi.id, 'ramp', true);
+            return;
+          }
+          if (bigSteps === 1 && bigStepSize >= dy - 0.45 && maxDown >= -0.35 && dy >= 0.5 && dy <= 2.2) {
+            if (this._isJumpArcClear(lo.pos, hi.pos)) {
+              this.addEdge(lo.id, hi.id, 'jump', true);
+              return;
+            }
+          }
+        }
+        if (dy >= 0.5 && dy <= 8.5 && this._isDropClear(hi.pos, lo.pos)) {
+          this.addEdge(hi.id, lo.id, 'drop', false);
+        }
+      }
+
+      _stitchToGround(nodeId, maxRadius = 4.8, maxLinks = 4, type = 'walk', bidir = true) {
+        const src = this.nodeMap.get(nodeId);
+        if (!src) return;
+        const nearby = this._querySpatial(src.pos.x, src.pos.z, maxRadius);
+        const candidates = [];
+        for (const n of nearby) {
+          if (n.layer !== 'ground' || n.id === nodeId) continue;
+          const d = Math.hypot(n.pos.x - src.pos.x, n.pos.z - src.pos.z);
+          if (d <= maxRadius && d > 0.1) candidates.push({ gn: n, d });
+        }
+        candidates.sort((a, b) => a.d - b.d);
+        let linked = 0;
+        for (const c of candidates) {
+          if (type === 'walk') {
+            if (!this.hasWalkCorridor(src.pos, c.gn.pos, 0.34)) continue;
+          } else if (type === 'jump') {
+            if (!this._isJumpArcClear(c.gn.pos, src.pos)) continue;
+          }
           this.addEdge(nodeId, c.gn.id, type, bidir, 1.0);
           linked++;
           if (linked >= maxLinks) break;
         }
-        if (linked === 0 && candidates.length > 0) {
-          this.addEdge(nodeId, candidates[0].gn.id, type, bidir, 1.05);
+      }
+
+      _isDropClear(fromPos, toPos) {
+        const dx = toPos.x - fromPos.x;
+        const dz = toPos.z - fromPos.z;
+        const steps = 4;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / (steps + 1);
+          const sx = fromPos.x + dx * t;
+          const sz = fromPos.z + dz * t;
+          const sy = Math.max(toPos.y + 0.5, fromPos.y - t * t * (fromPos.y - toPos.y) * 0.4);
+          if (!this.physics.hasHeadroom(sx, sy, sz, 0.36, 1.5)) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      _stitchUniversalDrops() {
+        for (const src of this.nodes) {
+          if (src.pos.y < 1.15) continue;
+          const nearby = this._querySpatial(src.pos.x, src.pos.z, 8.0);
+          const candidates = [];
+          for (const dst of nearby) {
+            if (dst === src) continue;
+            const dropY = src.pos.y - dst.pos.y;
+            if (dropY < 0.9 || dropY > 11.5) continue;
+            const d = Math.hypot(dst.pos.x - src.pos.x, dst.pos.z - src.pos.z);
+            if (d >= 1.5 && d <= 8.0) {
+              candidates.push({ dst, d });
+            }
+          }
+          candidates.sort((a, b) => a.d - b.d);
+          const addedDirs = [];
+          for (const c of candidates) {
+            if (this._edgeLookup.has(`${src.id}->${c.dst.id}`)) continue;
+            if (!this._isDropClear(src.pos, c.dst.pos)) continue;
+            const ang = Math.atan2(c.dst.pos.z - src.pos.z, c.dst.pos.x - src.pos.x);
+            const tooCloseDir = addedDirs.some((a) => {
+              let diff = Math.abs(ang - a);
+              if (diff > Math.PI) diff = Math.PI * 2 - diff;
+              return diff < 1.1;
+            });
+            if (tooCloseDir) continue;
+            this.addEdge(src.id, c.dst.id, 'drop', false, 1.0);
+            addedDirs.push(ang);
+            if (addedDirs.length >= 2) break;
+          }
         }
       }
 
@@ -9375,7 +9579,6 @@ _buildSuperSkatePark() {
         this.addNode('s_step_e3', 22.2, 3.4, 11.0);
 
         this._stitchToGround('s_kicker_bot', 4.8, 4, 'walk', true);
-        // Allow vaulting directly from nearby ground onto the first low hurdle (y = 1.2m)
         this._stitchToGround('s_h1', 4.2, 2, 'jump', false);
         this.addEdge('s_kicker_bot', 's_kicker_mid', 'ramp');
         this.addEdge('s_kicker_mid', 's_kicker_top', 'ramp');
@@ -9570,7 +9773,6 @@ _buildSuperSkatePark() {
         this.addNode('fp_ne2', 19.8, 6.2, -23.0);
         this.addNode('fp_ne3', 23.6, 5.2, -20.0);
 
-        // One-way downward exits from Summit & fp_nw1 (no head-bonks under summit)
         this.addEdge('summit', 'fp_nw1', 'drop', false, 0.92);
         this.addEdge('fp_nw1', 'sp_2', 'drop', false, 0.92);
         this.addEdge('fp_nw1', 'fp_nw2', 'jump');
@@ -9607,87 +9809,30 @@ _buildSuperSkatePark() {
         this.addEdge('nm_w3', 'w_t2_e', 'jump');
       }
 
-      _isDropClear(fromPos, toPos) {
-        // Verify horizontal drop arc does not clip into tall structures like the spiral tower spire
-        const dx = toPos.x - fromPos.x;
-        const dz = toPos.z - fromPos.z;
-        const steps = 4;
-        for (let i = 1; i <= steps; i++) {
-          const t = i / (steps + 1);
-          const sx = fromPos.x + dx * t;
-          const sz = fromPos.z + dz * t;
-          const sy = Math.max(toPos.y + 0.5, fromPos.y - t * t * (fromPos.y - toPos.y) * 0.4);
-          if (!this.physics.hasHeadroom(sx, sy, sz, 0.36, 1.5)) {
-            return false;
-          }
+      findNearestNode(pos, opts = null) {
+        if (this.nodes.length === 0) return null;
+        const groundedElevated = opts ? Boolean(opts.groundedElevated) : (pos.y > 0.75);
+        const radii = [6.0, 14.0];
+        let pool = null;
+        for (const r of radii) {
+          const q = this._querySpatial(pos.x, pos.z, r);
+          if (q.length > 0) { pool = q; break; }
         }
-        return true;
-      }
+        if (!pool) pool = this.nodes;
 
-      _stitchAutoDrops() {
-        const dropSources = [
-          'e_overlook_n', 'e_overlook_nw', 'e_overlook_s', 'e_overlook_c',
-          'oe_c', 'oe_n', 'oe_s',
-          's_h1', 's_h2', 's_h3', 's_h4', 's_h5', 's_h6', 's_step_e', 's_step_e2', 's_step_e3',
-          'os_w', 'os_c', 'os_e', 'os_p1', 'os_p2', 'os_p3', 'se_deck_w', 'se_deck_c', 'se_deck_e',
-          'w_t1_s', 'w_t1_n', 'w_t1_w', 'w_t2_n', 'w_t2_c', 'w_t2_e', 'w_br_p1', 'w_br_p2',
-          'ow_c', 'ow_e', 'ow_s', 'ow_n',
-          'sw_pillar', 'ne_pillar', 'ne_c_deck_c', 'ne_c_deck_sw', 'ne_c_p1', 'ne_c_p2',
-          'w_sp_step', 'sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5', 'summit',
-          'n_br_c', 'n_br_w', 'n_br_e', 'n_br_w_edge', 'n_br_e_edge',
-          'n_rim_w', 'n_rim_c', 'n_rim_e', 'n_rim_p1', 'n_rim_p2',
-          'fp_nw1', 'fp_nw2', 'fp_nw3', 'fp_ne1', 'fp_ne2', 'fp_ne3',
-          'nm_e1', 'nm_e2', 'nm_e3', 'nm_e4', 'nm_ledge_e', 'nm_ledge_c', 'nm_ledge_w',
-          'nm_w1', 'nm_w2', 'nm_w3',
-        ];
-        for (const id of dropSources) {
-          const src = this.nodeMap.get(id);
-          if (!src) continue;
-          const candidates = [];
-          for (const gn of this.groundNodes) {
-            const d = Math.hypot(gn.pos.x - src.pos.x, gn.pos.z - src.pos.z);
-            if (d >= 1.8 && d <= 8.2) {
-              candidates.push({ gn, d });
-            }
-          }
-          candidates.sort((a, b) => a.d - b.d);
-
-          // Link up to 2 clear drop-off ground nodes in distinct directions so the bot can dive toward any side
-          const addedDirs = [];
-          for (const c of candidates) {
-            if (!this._isDropClear(src.pos, c.gn.pos)) continue;
-            const ang = Math.atan2(c.gn.pos.z - src.pos.z, c.gn.pos.x - src.pos.x);
-            const tooCloseDir = addedDirs.some((a) => {
-              let diff = Math.abs(ang - a);
-              if (diff > Math.PI) diff = Math.PI * 2 - diff;
-              return diff < 1.1;
-            });
-            if (tooCloseDir) continue;
-
-            this.addEdge(id, c.gn.id, 'drop', false, 0.85);
-            addedDirs.push(ang);
-            if (addedDirs.length >= 2) break;
-          }
-        }
-      }
-
-      findNearestNode(pos) {
-        let best = this.nodes[0];
+        let best = pool[0];
         let bestScore = Infinity;
-        const elevated = pos.y > 0.7;
-
-        for (const n of this.nodes) {
+        for (let i = 0; i < pool.length; i++) {
+          const n = pool[i];
           const dx = n.pos.x - pos.x;
           const dz = n.pos.z - pos.z;
           const dy = n.pos.y - pos.y;
           const hSq = dx * dx + dz * dz;
-
-          // If perched on an elevated platform/tower step, strongly avoid snapping down to ground nodes
           let layerPenalty = 0;
-          if (elevated && n.layer === 'ground' && Math.abs(dy) > 0.9) {
-            layerPenalty = 64.0;
+          if (groundedElevated && n.layer === 'ground' && Math.abs(dy) > 0.9) {
+            layerPenalty = 16.0;
           }
-          const vWeight = Math.abs(dy) > 0.85 ? 18.0 : 5.5;
+          const vWeight = Math.abs(dy) > 0.85 ? 14.0 : 4.5;
           const score = hSq + dy * dy * vWeight + layerPenalty;
           if (score < bestScore) {
             bestScore = score;
@@ -9697,109 +9842,154 @@ _buildSuperSkatePark() {
         return best;
       }
 
-      findCandidateStartNodes(pos, maxCount = 3) {
-        const elevated = pos.y > 0.7;
+      findCandidateStartNodes(pos, maxCount = 4, heading = null) {
+        const elevated = pos.y > 0.75;
+        const pool = this._querySpatial(pos.x, pos.z, 8.0);
+        const hasHeading = heading && Math.hypot(heading.x, heading.z) > 1.2;
+        const hLen = hasHeading ? Math.hypot(heading.x, heading.z) : 1;
+        const hx = hasHeading ? heading.x / hLen : 0;
+        const hz = hasHeading ? heading.z / hLen : 0;
+
         const scored = [];
-        for (const n of this.nodes) {
+        for (let i = 0; i < pool.length; i++) {
+          const n = pool[i];
           const dx = n.pos.x - pos.x;
           const dz = n.pos.z - pos.z;
           const dy = n.pos.y - pos.y;
           const hDist = Math.hypot(dx, dz);
           if (hDist > 7.5 || Math.abs(dy) > 2.2) continue;
           if (elevated && n.layer === 'ground' && Math.abs(dy) > 0.9) continue;
-          scored.push({ node: n, score: hDist + Math.abs(dy) * 2.4 });
+          let backBias = 0;
+          if (hasHeading && hDist > 0.4) {
+            const dot = (dx * hx + dz * hz) / hDist;
+            if (dot < -0.25) backBias = 0.85;
+          }
+          scored.push({ node: n, score: hDist + Math.abs(dy) * 2.2 + backBias, backBias });
         }
         scored.sort((a, b) => a.score - b.score);
-        if (scored.length === 0) return [this.findNearestNode(pos)];
-        return scored.slice(0, maxCount).map((s) => s.node);
-      }
-
-      findBestPath(startPos, goalPos) {
-        const goalNode = this.findNearestNode(goalPos);
-        const starts = this.findCandidateStartNodes(startPos, 4);
-        let bestPath = [];
-        let bestTotalCost = Infinity;
-
-        for (const sNode of starts) {
-          const hDist = Math.hypot(startPos.x - sNode.pos.x, startPos.z - sNode.pos.z);
-          const vDist = Math.abs(startPos.y - sNode.pos.y);
-
-          // Never pick a start node across a gap, wall, or elevation step as an implicit 'walk' node!
+        const valid = [];
+        for (const s of scored) {
+          const hDist = Math.hypot(pos.x - s.node.pos.x, pos.z - s.node.pos.z);
+          const vDist = Math.abs(pos.y - s.node.pos.y);
           if (hDist > 1.35 || vDist > 0.5) {
-            if (!this.hasWalkCorridor(startPos, sNode.pos, 0.34)) continue;
+            if (!this.hasWalkCorridor(pos, s.node.pos, 0.34)) continue;
           }
-
-          const path = this.findPath(sNode.id, goalNode.id);
-          if (path.length === 0) continue;
-
-          // Estimate true cost: approach to first node + sum of path segments
-          let total = startPos.distanceTo(path[0].node.pos);
-          for (let i = 1; i < path.length; i++) {
-            total += path[i - 1].node.pos.distanceTo(path[i].node.pos);
-          }
-          if (total < bestTotalCost) {
-            bestTotalCost = total;
-            bestPath = path;
-          }
+          valid.push(s);
+          if (valid.length >= maxCount) break;
         }
-
-        if (bestPath.length === 0) {
-          const fallbackStart = this.findNearestNode(startPos);
-          bestPath = this.findPath(fallbackStart.id, goalNode.id);
+        if (valid.length === 0) {
+          const fallback = this.findNearestNode(pos, { groundedElevated: elevated });
+          return fallback ? [{ node: fallback, backBias: 0 }] : [];
         }
-        return { path: bestPath, goalNode };
+        return valid;
       }
 
-      findPath(startId, goalId) {
-        if (startId === goalId) {
-          const n = this.nodeMap.get(startId);
-          return n ? [{ node: n, edgeType: 'walk' }] : [];
+      _pathHasActivePenalty(path, nowSec) {
+        if (this.edgePenalties.size === 0) return false;
+        for (let i = 0; i < path.length - 1; i++) {
+          const exp = this.edgePenalties.get(`${path[i].node.id}->${path[i + 1].node.id}`);
+          if (exp && exp > nowSec) return true;
         }
-        const startNode = this.nodeMap.get(startId);
-        const goalNode = this.nodeMap.get(goalId);
-        if (!startNode || !goalNode) return [];
+        return false;
+      }
+
+      findBestPath(startPos, goalPos, opts = null) {
+        const goalNode = this.findNearestNode(goalPos, { groundedElevated: goalPos.y > 0.75 });
+        if (!goalNode) return { path: [], goalNode: null };
+        const starts = this.findCandidateStartNodes(startPos, 4, opts ? opts.heading : null);
+        if (starts.length === 0) return { path: [], goalNode };
 
         const nowSec = performance.now() * 0.001;
+        const canUseCache = !(opts && (opts.bypassCache || opts.avoidEdges));
+        const cacheKey = `${starts[0].node.id}|${goalNode.id}`;
+
+        if (canUseCache) {
+          const cached = this._pathCache.get(cacheKey);
+          if (cached && cached.expires > nowSec && !this._pathHasActivePenalty(cached.path, nowSec)) {
+            return { path: cached.path, goalNode };
+          }
+        }
+
+        const path = this._findMultiSourcePath(starts, startPos, goalNode, opts, nowSec);
+        if (canUseCache && path.length > 0 && !this._pathHasActivePenalty(path, nowSec)) {
+          if (this._pathCache.size >= 256) this._pathCache.clear();
+          this._pathCache.set(cacheKey, { path, expires: nowSec + (BOT_CONFIG.pathCacheTtl ?? 0.25) });
+        }
+        return { path, goalNode };
+      }
+
+      _findMultiSourcePath(starts, startPos, goalNode, opts, nowSec) {
+        const goalId = goalNode.id;
+        const goalPos = goalNode.pos;
+        const avoidEdges = opts ? opts.avoidEdges : null;
+        const flankPenalty = BOT_CONFIG.flankPenalty ?? 14.0;
+        const maxExpansions = Math.max(120, BOT_CONFIG.maxAStarExpansions || 1600);
+        const hWeight = BOT_CONFIG.astarHeuristicWeight ?? 1.15;
+        const heuristic = (p) => (Math.hypot(p.x - goalPos.x, p.z - goalPos.z) + Math.abs(p.y - goalPos.y) * 1.35) * hWeight;
+
+        for (const s of starts) {
+          if (s.node.id === goalId) {
+            return [{ node: goalNode, edgeType: 'walk' }];
+          }
+        }
+
         const heap = new MinHeap();
         const closed = new Set();
         const cameFrom = new Map();
         const edgeUsed = new Map();
-        const gScore = new Map([[startId, 0]]);
-        const goalPos = goalNode.pos;
+        const gScore = new Map();
 
-        heap.push({ id: startId, f: startNode.pos.distanceTo(goalPos) });
+        let closestId = starts[0].node.id;
+        let closestH = starts[0].node.pos.distanceTo(goalPos);
 
-        while (heap.size > 0) {
+        for (const s of starts) {
+          const id = s.node.id;
+          const g0 = startPos.distanceTo(s.node.pos) + (s.backBias || 0);
+          if (g0 < (gScore.get(id) ?? Infinity)) {
+            gScore.set(id, g0);
+            const h0 = s.node.pos.distanceTo(goalPos);
+            if (h0 < closestH) { closestH = h0; closestId = id; }
+            heap.push({ id, f: g0 + heuristic(s.node.pos) });
+          }
+        }
+
+        let expansions = 0;
+        let foundId = null;
+
+        while (heap.size > 0 && expansions < maxExpansions) {
           const currItem = heap.pop();
           const current = currItem.id;
           if (closed.has(current)) continue;
           closed.add(current);
+          expansions++;
 
           if (current === goalId) {
-            const raw = [];
-            let c = current;
-            while (c) {
-              raw.push({
-                node: this.nodeMap.get(c),
-                edgeType: edgeUsed.get(c) || 'walk',
-              });
-              c = cameFrom.get(c);
-            }
-            raw.reverse();
-            return this._smoothPath(raw);
+            foundId = current;
+            break;
+          }
+
+          const currNode = this.nodeMap.get(current);
+          const currH = currNode.pos.distanceTo(goalPos);
+          if (currH < closestH) {
+            closestH = currH;
+            closestId = current;
           }
 
           const neighbors = this.adj.get(current) || [];
           const currG = gScore.get(current) ?? Infinity;
 
-          for (const edge of neighbors) {
+          for (let i = 0; i < neighbors.length; i++) {
+            const edge = neighbors[i];
             if (closed.has(edge.to)) continue;
             let penalty = 0;
             const pKey = `${current}->${edge.to}`;
             const exp = this.edgePenalties.get(pKey);
             if (exp) {
-              if (exp > nowSec) penalty = 18.0;
+              if (exp > nowSec) penalty += 18.0;
               else this.edgePenalties.delete(pKey);
+            }
+            if (avoidEdges && avoidEdges.has(pKey)) {
+              penalty += flankPenalty;
             }
 
             const tentativeG = currG + edge.cost + penalty;
@@ -9807,30 +9997,63 @@ _buildSuperSkatePark() {
               cameFrom.set(edge.to, current);
               edgeUsed.set(edge.to, edge.type);
               gScore.set(edge.to, tentativeG);
-              const h = this.nodeMap.get(edge.to).pos.distanceTo(goalPos);
+              const h = heuristic(this.nodeMap.get(edge.to).pos);
               heap.push({ id: edge.to, f: tentativeG + h });
             }
           }
         }
-        return [];
+
+        const endId = foundId || closestId;
+        if (!endId) return [];
+        const raw = [];
+        let c = endId;
+        while (c) {
+          raw.push({
+            node: this.nodeMap.get(c),
+            edgeType: edgeUsed.get(c) || 'walk',
+          });
+          c = cameFrom.get(c);
+        }
+        raw.reverse();
+        return this._smoothPath(raw);
       }
 
-      // String-pull consecutive ground walk nodes into direct corner-hugging lines
+      findPath(startId, goalId) {
+        const startNode = this.nodeMap.get(startId);
+        const goalNode = this.nodeMap.get(goalId);
+        if (!startNode || !goalNode) return [];
+        return this._findMultiSourcePath(
+          [{ node: startNode, backBias: 0 }],
+          startNode.pos,
+          goalNode,
+          null,
+          performance.now() * 0.001
+        );
+      }
+
+      // String-pull consecutive walk/gentle-ramp spans across BOTH ground and elevated decks
       _smoothPath(path) {
         if (path.length <= 2) return path;
         const result = [path[0]];
         let i = 0;
         while (i < path.length - 1) {
           const cur = path[i];
-          if (cur.node.layer !== 'ground') {
-            result.push(path[i + 1]);
+          const next = path[i + 1];
+          if (next.edgeType !== 'walk' && next.edgeType !== 'ramp') {
+            result.push(next);
             i++;
             continue;
           }
           let furthest = i + 1;
           for (let j = Math.min(path.length - 1, i + 7); j > i + 1; j--) {
-            if (path[j].node.layer !== 'ground' || path[j].edgeType !== 'walk') continue;
-            if (this.hasWalkCorridor(cur.node.pos, path[j].node.pos, 0.44)) {
+            let smoothable = true;
+            for (let k = i + 1; k <= j; k++) {
+              const et = path[k].edgeType;
+              if (et !== 'walk' && et !== 'ramp') { smoothable = false; break; }
+            }
+            if (!smoothable) continue;
+            if (Math.abs(path[j].node.pos.y - cur.node.pos.y) > 0.6) continue;
+            if (this.hasWalkCorridor(cur.node.pos, path[j].node.pos, 0.42)) {
               furthest = j;
               break;
             }
@@ -9842,7 +10065,7 @@ _buildSuperSkatePark() {
       }
     }
 
-    // =========================================================================
+// =========================================================================
     // 8D. UPGRADED NEXTBOT PARKOUR CHASER CONTROLLER
     // =========================================================================
     class NextbotController {
@@ -9865,27 +10088,27 @@ _buildSuperSkatePark() {
 
         this.path = [];
         this.pathIndex = 0;
-        this.repathTimer = 0;
+        this.repathTimer = isPrimary ? 0 : Math.random() * BOT_CONFIG.refresh;
         this.lastTargetNodeId = null;
         this.graceTimer = 0;
-        this._pendingGoalId = null;
-        this._pendingGoalTime = 0;
+        this._goalCheckTimer = isPrimary ? 0 : Math.random() * 0.1;
         this._lastPlayerVel = new THREE.Vector3();
         this._swarmLeader = null;
         this._swarmSlot = 0;
+        this._groundedTarget = new THREE.Vector3();
+        this._interceptTarget = new THREE.Vector3();
+        this._wasDirectChasing = false;
 
-        // Multi-tier anti-stuck watchdog & trajectory-guided jumping
+        // Multi-tier anti-stuck + oscillation watchdog & trajectory-guided jumping
         this.stuckTimer = 0;
         this.stuckLevel = 0;
         this.avoidBias = 1;
         this.lastCheckPos = this.position.clone();
+        this._oscTimer = 0;
+        this._oscCheckPos = this.position.clone();
         this.jumpCooldown = 0;
         this.activeJumpTarget = null;
         this.activeJump = null;
-        // Failed jump-up ledger: target bucket -> { count, t }. Two failures
-        // to the same spot blacklists it briefly so the bot routes around
-        // (ramps/stairs) instead of hopping against the same wall forever
-        // when local clutter (an overhang, a lip) clips every arc.
         this._jumpFails = new Map();
 
         // Raycasters for shadow
@@ -9927,9 +10150,6 @@ _buildSuperSkatePark() {
         return base * (this.isGolden ? GOLDEN_SPEED_MULT : 1.0);
       }
 
-      // Golden state is decided once per spawn by rollGolden() on the
-      // authoritative side (host / solo); guests receive it via the world
-      // snapshot and land here through setGolden() only.
       setGolden(on) {
         const g = Boolean(on);
         if (g === this.isGolden) return;
@@ -9955,96 +10175,199 @@ _buildSuperSkatePark() {
       }
 
       respawnFarFrom(playerPos, graceSec = 1.6, cornerRank = 0) {
+        const b = this.navGraph && this.navGraph._bounds
+          ? this.navGraph._bounds
+          : { minX: -44, maxX: 44, minZ: -44, maxZ: 44 };
+        const cxMin = Math.max(-44, b.minX + 2);
+        const cxMax = Math.min(44, b.maxX - 2);
+        const czMin = Math.max(-44, b.minZ + 2);
+        const czMax = Math.min(44, b.maxZ - 2);
         const corners = [
-          new THREE.Vector3(-44.0, 0.2, -44.0),
-          new THREE.Vector3(44.0, 0.2, -44.0),
-          new THREE.Vector3(44.0, 0.2, 44.0),
-          new THREE.Vector3(-44.0, 0.2, 44.0),
+          new THREE.Vector3(cxMin, 0.2, czMin),
+          new THREE.Vector3(cxMax, 0.2, czMin),
+          new THREE.Vector3(cxMax, 0.2, czMax),
+          new THREE.Vector3(cxMin, 0.2, czMax),
         ];
-        corners.sort((a, b) => b.distanceToSquared(playerPos) - a.distanceToSquared(playerPos));
+        corners.sort((a, c) => c.distanceToSquared(playerPos) - a.distanceToSquared(playerPos));
         const chosen = corners[cornerRank % corners.length];
         this.position.copy(chosen);
         this.velocity.set(0, 0, 0);
         this.grounded = false;
         this.path = [];
         this.pathIndex = 0;
-        this.repathTimer = 0;
+        this.repathTimer = this.isPrimary ? 0 : Math.random() * BOT_CONFIG.refresh;
         this.stuckTimer = 0;
         this.stuckLevel = 0;
+        this._oscTimer = 0;
+        this._wasDirectChasing = false;
         this.activeJumpTarget = null;
         this.activeJump = null;
         this.graceTimer = graceSec;
         this.lastCheckPos.copy(this.position);
+        this._oscCheckPos.copy(this.position);
         this.rig.root.position.copy(this.position);
       }
 
-      _canDirectChase(targetPos) {
-        const dy = Math.abs(this.position.y - targetPos.y);
-        const dyLimit = this.position.distanceTo(targetPos) < 7 ? 1.2 : 0.72;
-        if (dy > dyLimit) return false;
-        const dist = this.position.distanceTo(targetPos);
-        if (dist > 14.5) return false;
-        return this.navGraph.hasWalkCorridor(this.position, targetPos, 0.44);
+      // Ground the player's position and predict landing/intercept points so jumps never stall pursuit
+      _resolveTarget(playerPos, playerVel) {
+        const vx = playerVel ? playerVel.x : 0;
+        const vy = playerVel ? playerVel.y : 0;
+        const vz = playerVel ? playerVel.z : 0;
+        const gBelow = this.physics.getGroundHeightBelow(playerPos.x, playerPos.z, playerPos.y + 0.25, 0.28);
+        const hasGroundBelow = isFinite(gBelow) && gBelow > -50;
+        const heightAbove = hasGroundBelow ? (playerPos.y - gBelow) : 0;
+        const isAirborne = !hasGroundBelow || heightAbove > 0.28 || vy > 1.2 || vy < -2.0;
+
+        if (isAirborne && BOT_CONFIG.predictLanding !== false) {
+          const g = CONFIG.gravity;
+          const interceptScale = THREE.MathUtils.clamp(BOT_CONFIG.intercept ?? 0.45, 0, 1);
+          let sy = playerPos.y;
+          let lastClearX = playerPos.x;
+          let lastClearZ = playerPos.z;
+          let landedX = playerPos.x;
+          let landedY = hasGroundBelow ? gBelow : playerPos.y;
+          let landedZ = playerPos.z;
+          const stepDt = 0.08;
+          let horizBlocked = false;
+
+          for (let i = 1; i <= 12; i++) {
+            const t = i * stepDt;
+            const nextX = horizBlocked ? lastClearX : (playerPos.x + vx * t);
+            const nextZ = horizBlocked ? lastClearZ : (playerPos.z + vz * t);
+            const nextY = playerPos.y + vy * t - 0.5 * g * t * t;
+            const gy = this.physics.getGroundHeightBelow(nextX, nextZ, Math.max(sy, nextY) + 0.35, 0.24);
+            const gyValid = isFinite(gy) && gy > -50;
+
+            if (!horizBlocked && !this.physics.hasHeadroom(nextX, Math.max(nextY, gyValid ? gy + 0.08 : nextY), nextZ, 0.30, 1.55)) {
+              horizBlocked = true;
+            } else if (!horizBlocked) {
+              lastClearX = nextX;
+              lastClearZ = nextZ;
+            }
+
+            if (gyValid && nextY <= gy + 0.18) {
+              landedX = horizBlocked ? lastClearX : nextX;
+              landedY = gy;
+              landedZ = horizBlocked ? lastClearZ : nextZ;
+              break;
+            }
+            sy = nextY;
+            if (gyValid) {
+              landedX = horizBlocked ? lastClearX : nextX;
+              landedY = gy;
+              landedZ = horizBlocked ? lastClearZ : nextZ;
+            }
+          }
+
+          const leadX = THREE.MathUtils.lerp(playerPos.x, landedX, Math.max(0.35, interceptScale));
+          const leadZ = THREE.MathUtils.lerp(playerPos.z, landedZ, Math.max(0.35, interceptScale));
+          const leadG = this.physics.getGroundHeightBelow(leadX, leadZ, landedY + 0.6, 0.26);
+          this._groundedTarget.set(landedX, landedY, landedZ);
+          this._interceptTarget.set(
+            leadX,
+            (isFinite(leadG) && Math.abs(leadG - landedY) < 0.8) ? leadG : landedY,
+            leadZ
+          );
+          return { grounded: this._groundedTarget, intercept: this._interceptTarget, isAirborne: true };
+        }
+
+        const baseY = hasGroundBelow ? gBelow : playerPos.y;
+        this._groundedTarget.set(playerPos.x, baseY, playerPos.z);
+
+        const directDist = this.position.distanceTo(this._groundedTarget);
+        const maxLead = BOT_CONFIG.interceptMaxLead ?? 0.90;
+        const leadTime = THREE.MathUtils.clamp(
+          directDist / Math.max(3.5, this.getEffectiveSpeed()),
+          0,
+          maxLead
+        ) * (BOT_CONFIG.intercept ?? 0.45);
+
+        this._interceptTarget.copy(this._groundedTarget);
+        if (leadTime > 0.04 && (vx * vx + vz * vz) > 0.25) {
+          for (const frac of [1.0, 0.5]) {
+            const lt = leadTime * frac;
+            const px = playerPos.x + vx * lt;
+            const pz = playerPos.z + vz * lt;
+            const gy = this.physics.getGroundHeightBelow(px, pz, baseY + 0.55, 0.24);
+            if (isFinite(gy) && Math.abs(gy - baseY) <= 0.65) {
+              const cand = { x: px, y: gy, z: pz };
+              if (this.navGraph.hasWalkCorridor(this.position, cand, 0.40)) {
+                this._interceptTarget.set(px, gy, pz);
+                break;
+              }
+            }
+          }
+        }
+        return { grounded: this._groundedTarget, intercept: this._interceptTarget, isAirborne: false };
       }
 
-      _recomputePath(playerPos) {
-        let goalPos = playerPos;
-        // Swarm tactics: secondary bots do not mirror the leader's line. They
-        // run an intercept course to where the player is heading, and the
-        // leader's upcoming edges are briefly taxed so A* fans this bot onto
-        // a different route (flank / cut-off) when one exists.
+      _canDirectChase(targetPos) {
+        const dist = this.position.distanceTo(targetPos);
+        if (dist > 16.0) return false;
+        const dy = Math.abs(this.position.y - targetPos.y);
+        const dyLimit = dist < 7.0 ? 1.25 : 0.78;
+        if (dy > dyLimit) return false;
+        return this.navGraph.hasWalkCorridor(this.position, targetPos, 0.42);
+      }
+
+      _recomputePath(targetPos, bypassCache = false) {
+        let goalPos = targetPos;
+        let avoidEdges = null;
         const leader = this._swarmLeader;
+
         if (!this.isPrimary && leader && leader !== this) {
-          const dLead = this.position.distanceTo(playerPos);
-          if (dLead > 6) {
+          const dLead = this.position.distanceTo(targetPos);
+          if (dLead > 6.0) {
             const pv = this._lastPlayerVel;
             const pSpeed = Math.hypot(pv.x, pv.z);
             if (pSpeed > 1.5) {
-              // Wolf pack: the leader drives the player from behind while
-              // each secondary holds an angular slot around the player's
-              // heading, funneling him toward the kill point ahead of his
-              // run. Slot 0 is the point wolf and sprints straight to the
-              // kill point; the rest take front-quarter and flank slots
-              // that rotate with the player's heading. Inside 6 m this
-              // branch no longer applies and the bot simply pounces.
               const hx = pv.x / pSpeed;
               const hz = pv.z / pSpeed;
               const slot = this._swarmSlot || 0;
+              let fx, fz;
               if (slot === 0) {
-                const killD = THREE.MathUtils.clamp(pSpeed * 2.0 + 4, 5, 16);
-                goalPos = new THREE.Vector3(playerPos.x + hx * killD, playerPos.y, playerPos.z + hz * killD);
+                const killD = THREE.MathUtils.clamp(pSpeed * 2.0 + 4.0, 5.0, 16.0);
+                fx = targetPos.x + hx * killD;
+                fz = targetPos.z + hz * killD;
               } else {
                 const angles = [0.96, -0.96, 2.0, -2.0, 2.8, -2.8];
-                const ai = (slot - 1) % angles.length;
-                const ang = angles[ai];
-                const rad = THREE.MathUtils.clamp(dLead * 0.55, 5, 11) + Math.floor((slot - 1) / angles.length) * 3;
+                const ang = angles[(slot - 1) % angles.length];
+                const rad = THREE.MathUtils.clamp(dLead * 0.55, 5.0, 11.0) + Math.floor((slot - 1) / angles.length) * 3.0;
                 const ca = Math.cos(ang);
                 const sa = Math.sin(ang);
-                goalPos = new THREE.Vector3(
-                  playerPos.x + (hx * ca - hz * sa) * rad,
-                  playerPos.y,
-                  playerPos.z + (hx * sa + hz * ca) * rad
-                );
+                fx = targetPos.x + (hx * ca - hz * sa) * rad;
+                fz = targetPos.z + (hx * sa + hz * ca) * rad;
+              }
+              const b = this.navGraph._bounds;
+              fx = THREE.MathUtils.clamp(fx, b.minX, b.maxX);
+              fz = THREE.MathUtils.clamp(fz, b.minZ, b.maxZ);
+              const fgy = this.physics.getGroundHeightBelow(fx, fz, targetPos.y + 1.2, 0.28);
+              if (isFinite(fgy) && fgy > -50 && Math.abs(fgy - targetPos.y) < 3.5) {
+                goalPos = new THREE.Vector3(fx, fgy, fz);
               }
             }
             const lp = leader.path;
             const li = leader.pathIndex || 0;
             if (lp && lp.length > 1) {
+              avoidEdges = new Set();
               for (let i = li; i < Math.min(lp.length - 1, li + 6); i++) {
                 const a = lp[i].node.id;
                 const b = lp[i + 1].node.id;
-                this.navGraph.penalizeEdge(a, b, 0.05);
-                this.navGraph.penalizeEdge(b, a, 0.05);
+                avoidEdges.add(`${a}->${b}`);
+                avoidEdges.add(`${b}->${a}`);
               }
             }
           }
         }
-        const { path, goalNode } = this.navGraph.findBestPath(this.position, goalPos);
-        this.lastTargetNodeId = goalNode.id;
+
+        const { path, goalNode } = this.navGraph.findBestPath(this.position, goalPos, {
+          heading: this.velocity,
+          avoidEdges,
+          bypassCache,
+        });
+        this.lastTargetNodeId = goalNode ? goalNode.id : null;
         this.path = path;
 
-        // Smart segment-projection pathIndex selection:
-        // Never skip path[0] if path[1] is a precision transition (jump/ramp/stair/beam) unless already right on path[0].
         if (this.path.length > 1) {
           const p0 = this.path[0].node.pos;
           const p1 = this.path[1].node.pos;
@@ -10054,30 +10377,27 @@ _buildSuperSkatePark() {
           const d0 = Math.hypot(this.position.x - p0.x, this.position.z - p0.z);
           const dy0 = Math.abs(this.position.y - p0.y);
 
+          const segX = p1.x - p0.x;
+          const segZ = p1.z - p0.z;
+          const segLenSq = segX * segX + segZ * segZ;
+          const tProj = segLenSq > 0.01 ? ((this.position.x - p0.x) * segX + (this.position.z - p0.z) * segZ) / segLenSq : 0;
+
           if (isPrecisionNext) {
-            const segX = p1.x - p0.x;
-            const segZ = p1.z - p0.z;
-            const segLenSq = segX * segX + segZ * segZ;
-            const tProj = segLenSq > 0.01 ? ((this.position.x - p0.x) * segX + (this.position.z - p0.z) * segZ) / segLenSq : 0;
             const expectedY = THREE.MathUtils.lerp(p0.y, p1.y, THREE.MathUtils.clamp(tProj, 0, 1));
             const onRampOrStair =
               (nextEdge === 'ramp' || nextEdge === 'stair') &&
               tProj > 0.02 && tProj < 1.05 &&
-              Math.abs(this.position.y - expectedY) < 0.72;
-            const onTakeoff = d0 < (nextEdge === 'jump' ? 1.55 : 0.9) && dy0 < 0.45;
-            this.pathIndex = onTakeoff || onRampOrStair ? 1 : 0;
+              Math.abs(this.position.y - expectedY) < 0.75;
+            const onTakeoff = d0 < (nextEdge === 'jump' ? 1.55 : 0.95) && dy0 < 0.48;
+            this.pathIndex = (onTakeoff || onRampOrStair) ? 1 : 0;
           } else {
-            const segX = p1.x - p0.x;
-            const segZ = p1.z - p0.z;
-            const segLenSq = segX * segX + segZ * segZ;
-            const dot = (this.position.x - p0.x) * segX + (this.position.z - p0.z) * segZ;
-            const pastP0 = segLenSq > 0.01 && dot > 0 && dy0 < 0.65;
-            this.pathIndex = (d0 < 1.35 && dy0 < 0.55) || pastP0 ? 1 : 0;
+            const pastP0 = segLenSq > 0.01 && tProj > 0 && dy0 < 0.68;
+            this.pathIndex = ((d0 < 1.35 && dy0 < 0.58) || pastP0) ? 1 : 0;
           }
         } else {
           this.pathIndex = 0;
         }
-        this._updatePathLine(playerPos);
+        this._updatePathLine(targetPos);
       }
 
       _updatePathLine(playerPos) {
@@ -10096,7 +10416,6 @@ _buildSuperSkatePark() {
         this.pathLine.visible = true;
       }
 
-      // Check whether a point sits inside the tall/blocked underside of any wedge ramp
       _isBlockedByRampSide(x, z, footY) {
         for (const r of this.physics.ramps) {
           if (x >= r.minX - 0.3 && x <= r.maxX + 0.3 && z >= r.minZ - 0.3 && z <= r.maxZ + 0.3) {
@@ -10109,7 +10428,6 @@ _buildSuperSkatePark() {
         return false;
       }
 
-      // Context-based radial feeler avoidance around pillars, posts, ramp sides, and cliff edges
       _steerWithAvoidance(wishX, wishZ, edgeType) {
         if (edgeType === 'jump' || edgeType === 'drop' || edgeType === 'ramp' || edgeType === 'stair' || edgeType === 'beam') {
           return { x: wishX, z: wishZ };
@@ -10150,7 +10468,6 @@ _buildSuperSkatePark() {
           if (blockedNear) score -= 2.8;
           else if (blockedFar) score -= 1.2;
 
-          // Avoid accidentally stepping off high ledges during normal walking
           if (this.position.y > 1.2) {
             const aheadY = this.physics.getGroundHeightBelow(px, pz, this.position.y + 0.45, 0.22);
             if (this.position.y - aheadY > 1.0) score -= 1.9;
@@ -10165,7 +10482,6 @@ _buildSuperSkatePark() {
         return { x: bestX, z: bestZ };
       }
 
-      // Reactive vaulting onto/over low obstacles blocking forward progress
       _tryReactiveVault(dirX, dirZ) {
         if (!this.grounded || this.jumpCooldown > 0) return false;
         for (const probeDist of [0.72, 1.15]) {
@@ -10183,7 +10499,6 @@ _buildSuperSkatePark() {
         return false;
       }
 
-      // Collision-checked parabolic arc solver with optional lateral pillar-clearance bow
       _solveJumpTrajectory(targetPos) {
         const sx0 = this.position.x;
         const sy0 = this.position.y;
@@ -10199,7 +10514,6 @@ _buildSuperSkatePark() {
         const px = -fz;
         const pz = fx;
 
-        // Allow enough horizontal burst to clear sanctuary gaps on every difficulty preset
         const maxHoriz = Math.min(16.5, Math.max(this.getEffectiveSpeed() * 1.24, 10.6));
         const apexCandidates = dy > 0.35 ? [1.2, 1.65, 2.15] : [0.95, 1.35, 1.85];
         const latCandidates = [0, 0.65, -0.65, 1.15, -1.15];
@@ -10222,7 +10536,6 @@ _buildSuperSkatePark() {
             const reqSpeed = dist / tFlight;
             if (reqSpeed > maxHoriz) continue;
 
-            // Sample arc points for collision clearance (pillar corners, ceilings, front lips)
             let clear = true;
             const samples = 10;
             for (let i = 1; i < samples; i++) {
@@ -10247,7 +10560,6 @@ _buildSuperSkatePark() {
 
         if (fallback) return fallback;
 
-        // Last-resort high ballistic arc
         const neededApex = Math.max(1.1, dy + 1.45);
         const vy = THREE.MathUtils.clamp(
           Math.sqrt(2 * g * neededApex),
@@ -10265,10 +10577,6 @@ _buildSuperSkatePark() {
       }
 
       _launchBallisticJump(targetPos, opts = null) {
-        // Chase hops (opts.chase) target the player's ephemeral position,
-        // not a landing surface: the failed-jump ledger must not tax them
-        // (landing back on the ground short of a mid-air target is the
-        // expected outcome, not a failed jump-up).
         const isChaseHop = !!(opts && opts.chase);
         if (!isChaseHop) {
           const fail = this._jumpFails.get(this._jumpKey(targetPos));
@@ -10279,14 +10587,7 @@ _buildSuperSkatePark() {
         const dz = targetPos.z - this.position.z;
         const dist = Math.hypot(dx, dz);
 
-        // Initial horizontal velocity includes initial lateral bow derivative (4 * latOffset / tFlight)
         const latVel = (4 * traj.latOffset) / Math.max(0.25, traj.tFlight);
-        // Preserve the run-up: a player holds forward through a jump and
-        // keeps his sprint speed, but the solver's speed for a short vault
-        // target is a slow lob (~1.5 m/s). Overwriting a full-speed charge
-        // with that lob left the bot rising beside a ledge with no forward
-        // travel, dropping back on the same side forever. Never launch
-        // slower than the forward speed we already have toward the target.
         const curAlong = this.velocity.x * traj.fx + this.velocity.z * traj.fz;
         const hSpeed = Math.max(traj.reqSpeed, Math.min(curAlong, 16.5));
         if (dist > 0.05) {
@@ -10314,13 +10615,11 @@ _buildSuperSkatePark() {
         return true;
       }
 
-      // Edge-timed takeoff detector: wait until reaching the ledge or optimal jump-up standoff
       _shouldTriggerJump(steerX, steerY, steerZ, wishX, wishZ, hDist, edgeType) {
         const dy = steerY - this.position.y;
         const isJumpEdge = edgeType === 'jump';
         const isHigherTarget = dy > 0.48 && hDist < 4.8 && edgeType !== 'stair' && edgeType !== 'ramp';
 
-        // Probe floor drop-off ahead along the movement direction
         const aheadY1 = this.physics.getGroundHeightBelow(
           this.position.x + wishX * 0.52,
           this.position.z + wishZ * 0.52,
@@ -10335,7 +10634,6 @@ _buildSuperSkatePark() {
         );
         const nearLedge = this.position.y - aheadY1 > 0.35 || this.position.y - aheadY2 > 0.45;
 
-        // Safety net: never walk blindly off an elevated ledge when heading toward a target at similar/higher elevation
         if (
           nearLedge &&
           this.position.y > 0.8 &&
@@ -10352,7 +10650,6 @@ _buildSuperSkatePark() {
         if (!isJumpEdge && !isHigherTarget) return false;
         if (nearLedge) return true;
 
-        // Check if approaching the vertical wall of an elevated destination platform
         if (dy > 0.38) {
           const wallProbeX = this.position.x + wishX * 1.05;
           const wallProbeZ = this.position.z + wishZ * 1.05;
@@ -10365,19 +10662,13 @@ _buildSuperSkatePark() {
         return false;
       }
 
-      _canDiveDirectlyToPlayer(playerPos) {
-        const dropY = this.position.y - playerPos.y;
+      _canDiveDirectlyToPlayer(targetPos) {
+        const dropY = this.position.y - targetPos.y;
         if (dropY < 1.1) return false;
-        const hDist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
+        const hDist = Math.hypot(targetPos.x - this.position.x, targetPos.z - this.position.z);
         if (hDist > 18 || hDist < 0.8) return false;
-        // Judge the fall from the ledge, not from wherever we happen to
-        // stand: probe toward the player for the first point where the
-        // ground falls away, then run the arc-clearance check from that
-        // edge. Checking from the bot's feet let the building's own upper
-        // tiers and parapets veto dives that were perfectly clear from
-        // the edge itself.
-        const ux = (playerPos.x - this.position.x) / hDist;
-        const uz = (playerPos.z - this.position.z) / hDist;
+        const ux = (targetPos.x - this.position.x) / hDist;
+        const uz = (targetPos.z - this.position.z) / hDist;
         let edgePos = null;
         const steps = Math.ceil(hDist / 0.6);
         for (let i = 1; i <= steps; i++) {
@@ -10390,7 +10681,7 @@ _buildSuperSkatePark() {
           }
         }
         if (!edgePos) return false;
-        return this.navGraph._isDropClear(edgePos, playerPos);
+        return this.navGraph._isDropClear(edgePos, targetPos);
       }
 
       stepPhysics(dt, playerPos, playerVel) {
@@ -10406,18 +10697,10 @@ _buildSuperSkatePark() {
           return;
         }
 
-        // Judge the jump that just ended before its record is cleared: a
-        // jump-UP that lands still below its target and short of it counts
-        // as a failure; two failures to the same spot tax the path edge and
-        // force a repath so the bot takes the long way around.
+        // Evaluate completed jump-up arcs
         if (this.grounded && this.activeJump && this.activeJump.tElapsed > 0.05) {
           const aj = this.activeJump;
           if (aj.target.y > aj.start.y + 0.4 && !aj.chase) {
-            // Success requires actually reaching the target's LEVEL: a bot
-            // that lands at the target's footprint but far below it (e.g.
-            // hopping against the wall under a gallery) has failed, and
-            // counting it as success kept the ledger at zero so the bot
-            // retried the identical clipped arc forever.
             const madeIt = this.position.y >= aj.target.y - 0.45;
             const key = this._jumpKey(aj.target);
             if (madeIt) {
@@ -10449,74 +10732,70 @@ _buildSuperSkatePark() {
 
         this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
         this.repathTimer -= dt;
+        this._goalCheckTimer -= dt;
 
-        // Immediate fall-off recovery: if grounded far below our current elevated waypoint, repath immediately
+        // Ground & predict target once per step (eliminates airborne jump-spam hesitation)
+        const target = this._resolveTarget(playerPos, playerVel);
+        const groundedTarget = target.grounded;
+        const interceptTarget = target.intercept;
+
+        const useDirect = this._canDirectChase(groundedTarget);
+        const useDive = !useDirect && this._canDiveDirectlyToPlayer(groundedTarget);
+
+        // Immediately repath on losing direct sightline instead of backtracking to stale waypoints
+        const lostDirect = this._wasDirectChasing && !useDirect && !useDive;
+        this._wasDirectChasing = useDirect;
+
         let fellOffRoute = false;
-        if (this.grounded && this.pathIndex < this.path.length) {
+        if (this.grounded && !useDirect && !useDive && this.pathIndex < this.path.length) {
           const curWpY = this.path[this.pathIndex].node.pos.y;
           if (curWpY - this.position.y > 1.75) {
             fellOffRoute = true;
           }
         }
 
-        // Only repath when grounded so mid-air ballistic jumps finish cleanly without reversing.
-        // Goal changes are debounced: a jumping player's nearest node flickers
-        // between layers, and chasing every flicker made the bot reverse and
-        // stall. A new goal must persist ~0.15s before it triggers a repath;
-        // the refresh timer still repaths on schedule regardless.
-        const playerNode = this.navGraph.findNearestNode(playerPos);
         let goalChanged = false;
-        if (playerNode.id !== this.lastTargetNodeId) {
-          if (this._pendingGoalId === playerNode.id) this._pendingGoalTime += dt;
-          else { this._pendingGoalId = playerNode.id; this._pendingGoalTime = 0; }
-          goalChanged = this._pendingGoalTime >= 0.15;
-        } else {
-          this._pendingGoalId = null;
-          this._pendingGoalTime = 0;
-        }
-        if (
-          this.grounded &&
-          (fellOffRoute || this.repathTimer <= 0 || goalChanged || this.path.length === 0)
-        ) {
-          this._recomputePath(playerPos);
-          this.repathTimer = BOT_CONFIG.refresh;
+        if (!useDirect && !useDive && this._goalCheckTimer <= 0) {
+          this._goalCheckTimer = 0.10;
+          const gNode = this.navGraph.findNearestNode(groundedTarget, { groundedElevated: groundedTarget.y > 0.75 });
+          if (gNode && gNode.id !== this.lastTargetNodeId) {
+            goalChanged = true;
+          }
         }
 
-        const directDist = this.position.distanceTo(playerPos);
-        const useDirect = this._canDirectChase(playerPos);
-        const useDive = !useDirect && this._canDiveDirectlyToPlayer(playerPos);
+        const needsRepath = !useDirect && !useDive && (
+          fellOffRoute || lostDirect || this.repathTimer <= 0 || goalChanged || this.path.length === 0
+        );
 
-        let steerX = playerPos.x;
-        let steerY = playerPos.y;
-        let steerZ = playerPos.z;
+        if (this.grounded && needsRepath) {
+          const nowSec = performance.now() * 0.001;
+          const isPriority = this.isPrimary || fellOffRoute || lostDirect || this.path.length === 0;
+          if (this.navGraph.beginRepathBudget(nowSec, isPriority)) {
+            this._recomputePath(groundedTarget, fellOffRoute);
+            const jitter = this.isPrimary ? 1.0 : (0.8 + Math.random() * 0.4);
+            this.repathTimer = BOT_CONFIG.refresh * jitter;
+          }
+        }
+
+        let steerX = interceptTarget.x;
+        let steerY = interceptTarget.y;
+        let steerZ = interceptTarget.z;
         let edgeType = 'walk';
         let beamPrevPos = null;
-        // True while the steer target is the player himself (direct chase /
-        // dive / no path) rather than a nav-graph waypoint with a landing
-        // surface. Jumps launched at the player are chase hops: they must
-        // preserve forward momentum instead of flying a timed arc to the
-        // player's snapshot position (see the chase branch in the mid-air
-        // guidance below).
         let steerIsPlayer = true;
 
         if (useDirect) {
-          const leadTime =
-            THREE.MathUtils.clamp(directDist / Math.max(3.0, this.getEffectiveSpeed()), 0, 0.8) * BOT_CONFIG.intercept;
-          const predX = playerPos.x + playerVel.x * leadTime;
-          const predZ = playerPos.z + playerVel.z * leadTime;
-          if (this.navGraph.hasWalkCorridor(this.position, { x: predX, y: playerPos.y, z: predZ }, 0.4)) {
-            steerX = predX;
-            steerZ = predZ;
-          }
-          steerY = playerPos.y;
+          steerX = interceptTarget.x;
+          steerY = interceptTarget.y;
+          steerZ = interceptTarget.z;
         } else if (useDive) {
-          // Relentless vertical dive off elevated ledges directly onto the player below
-          steerX = playerPos.x;
-          steerY = playerPos.y;
-          steerZ = playerPos.z;
+          const diveGoal = this.navGraph._isDropClear(this.position, interceptTarget) ? interceptTarget : groundedTarget;
+          steerX = diveGoal.x;
+          steerY = diveGoal.y;
+          steerZ = diveGoal.z;
           edgeType = 'drop';
         } else if (this.path.length > 0 && this.pathIndex < this.path.length) {
-          // Advance through waypoints with strict vertical accuracy for parkour/elevated nodes
+          const effSpeed = this.getEffectiveSpeed();
           while (this.pathIndex < this.path.length) {
             const wp = this.path[this.pathIndex];
             const wpPos = wp.node.pos;
@@ -10524,8 +10803,9 @@ _buildSuperSkatePark() {
             const vDistWp = Math.abs(wpPos.y - this.position.y);
             const isPrecision =
               wp.edgeType === 'jump' || wp.edgeType === 'beam' || wp.edgeType === 'ramp' || wp.edgeType === 'stair';
-            const reachTol = wp.edgeType === 'beam' ? 0.85 : wp.edgeType === 'jump' ? 0.95 : 0.85;
-            const vTol = isPrecision ? 0.48 : 0.95;
+            const dynTol = THREE.MathUtils.clamp(effSpeed * 0.11, 0.85, 1.35);
+            const reachTol = wp.edgeType === 'beam' ? 0.85 : (wp.edgeType === 'jump' ? 0.95 : dynTol);
+            const vTol = isPrecision ? 0.52 : 0.95;
             const landedOk = wp.edgeType !== 'jump' || this.grounded || this.position.y >= wpPos.y - 0.12;
 
             if (hDistWp < reachTol && vDistWp < vTol && landedOk) {
@@ -10547,9 +10827,6 @@ _buildSuperSkatePark() {
           }
         }
 
-        // Deliberate descent: when the current route waypoint is well below
-        // us, this leg is a drop, not a walk — no ledge-fear steering, and
-        // the drop-hop below may fire at the edge.
         let steerEdgeType = edgeType;
         if (edgeType === 'walk' && this.grounded && steerY < this.position.y - 1.0) steerEdgeType = 'drop';
 
@@ -10559,7 +10836,6 @@ _buildSuperSkatePark() {
         let wishX = hDist > 0.05 ? dx / hDist : 0;
         let wishZ = hDist > 0.05 ? dz / hDist : 0;
 
-        // Cross-track centerline lock on narrow timber balance beams
         if (this.grounded && edgeType === 'beam' && beamPrevPos) {
           const sx = steerX - beamPrevPos.x;
           const sz = steerZ - beamPrevPos.z;
@@ -10591,9 +10867,21 @@ _buildSuperSkatePark() {
           wishZ = steered.z;
         }
 
-        // Edge-timed ballistic jump, proactive drop-hop, or reactive obstacle vault
+        // Edge-timed jump, close-range air-lunge, deliberate drop-hop, or reactive vault
         if (this.grounded && this.jumpCooldown <= 0) {
-          if (this._shouldTriggerJump(steerX, steerY, steerZ, wishX, wishZ, hDist, edgeType)) {
+          const playerVertDelta = playerPos.y - this.position.y;
+          const playerHDist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
+          const wantAirLunge =
+            BOT_CONFIG.airLungeEnabled !== false &&
+            useDirect &&
+            target.isAirborne &&
+            playerHDist < 2.2 &&
+            playerVertDelta > 0.78 &&
+            playerVertDelta < 2.15;
+
+          if (wantAirLunge) {
+            this._launchBallisticJump({ x: playerPos.x, y: playerPos.y, z: playerPos.z }, { chase: true });
+          } else if (this._shouldTriggerJump(steerX, steerY, steerZ, wishX, wishZ, hDist, edgeType)) {
             this._launchBallisticJump({ x: steerX, y: steerY, z: steerZ }, steerIsPlayer ? { chase: true } : null);
           } else if (steerEdgeType === 'drop' && this.position.y - steerY > 1.0) {
             const aheadY = this.physics.getGroundHeightBelow(
@@ -10618,7 +10906,7 @@ _buildSuperSkatePark() {
           }
         }
 
-        // Time-synchronized mid-air ballistic guidance (no premature lip-clipping braking!)
+        // Time-synchronized mid-air ballistic guidance
         if (!this.grounded && this.activeJump) {
           const aj = this.activeJump;
           aj.tElapsed += dt;
@@ -10627,18 +10915,6 @@ _buildSuperSkatePark() {
           const jd = Math.hypot(jx, jz);
 
           if (aj.chase) {
-            // Chase hop: the launch target was the player's position at
-            // takeoff — a point in mid-air, not a landing. The timed-arc
-            // guidance below must NOT run here: it brakes the bot down to
-            // the slow lob schedule for that near snapshot point (and
-            // steers it backward once it outruns the schedule), so a bot
-            // that mirrored a player's jump hung nearly stationary until
-            // it landed and the player kited it forever on flat ground.
-            // Instead the jump is purely vertical: keep the horizontal
-            // chase velocity for the whole arc, steering only toward the
-            // target while it is still ahead — never brake, never reverse.
-            // Landing is seamless: the grounded steering lerp resumes
-            // from this same velocity.
             let dirX = aj.fx;
             let dirZ = aj.fz;
             if (Math.hypot(dirX, dirZ) < 0.01) {
@@ -10649,22 +10925,16 @@ _buildSuperSkatePark() {
               }
             }
             if (Math.hypot(dirX, dirZ) > 0.01) {
-              // Steer toward the target only while it remains ahead of
-              // the bot; once passed, hold the launch heading.
               if (jd > 0.25 && jx * dirX + jz * dirZ > 0) {
                 dirX = jx / jd;
                 dirZ = jz / jd;
               }
-              const cruise = Math.min(
-                16.5,
-                Math.max(aj.hSpeed || 0, this.getEffectiveSpeed())
-              );
+              const cruise = Math.min(16.5, Math.max(aj.hSpeed || 0, this.getEffectiveSpeed()));
               const airRate = 1 - Math.exp(-14.0 * dt);
               this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, dirX * cruise, airRate);
               this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, dirZ * cruise, airRate);
             }
           } else if (jd < 0.42 && this.position.y >= aj.target.y - 0.15) {
-            // Safely over the landing footprint: settle cleanly onto the pedestal
             const damp = Math.max(0, 1 - dt * 10.0);
             this.velocity.x *= damp;
             this.velocity.z *= damp;
@@ -10689,9 +10959,6 @@ _buildSuperSkatePark() {
 
             if (toAimDist > 0.04) {
               let reqSpd = THREE.MathUtils.clamp(jd / Math.max(0.12, tRem), 2.2, maxAirSpd);
-              // Jump-up in progress: like a player holding forward, keep at
-              // least the takeoff speed until we are level with the target,
-              // so clearing the lip converts straight into forward travel.
               if (aj.target.y > aj.start.y + 0.3 && this.position.y < aj.target.y - 0.1 && aj.hSpeed) {
                 reqSpd = Math.max(reqSpd, Math.min(aj.hSpeed, maxAirSpd));
               }
@@ -10701,7 +10968,6 @@ _buildSuperSkatePark() {
             }
           }
         } else if (!this.grounded && this.activeJumpTarget) {
-          // Drop-hop mid-air steering
           const jx = this.activeJumpTarget.x - this.position.x;
           const jz = this.activeJumpTarget.z - this.position.z;
           const jd = Math.hypot(jx, jz);
@@ -10715,7 +10981,6 @@ _buildSuperSkatePark() {
             this.velocity.z *= Math.max(0, 1 - dt * 6.0);
           }
         } else {
-          // Grounded sprint or freefall steering (slightly moderated on tight balance beams)
           const effSpeed = this.getEffectiveSpeed();
           const spdCap = edgeType === 'beam' ? Math.min(effSpeed, 7.8) : effSpeed;
           const targetVelX = wishX * spdCap;
@@ -10732,34 +10997,46 @@ _buildSuperSkatePark() {
         this._moveHorizontal(this.velocity.x * dt, this.velocity.z * dt);
         this._moveVertical(this.velocity.y * dt);
 
-        // Multi-tier anti-stuck watchdog (0.45s reaction)
+        // Multi-tier anti-stuck + oscillation watchdog
+        const stuckInterval = BOT_CONFIG.stuckCheckInterval ?? 0.40;
+        const stuckMinMove = BOT_CONFIG.stuckMinMove ?? 0.35;
+        const oscWindow = BOT_CONFIG.oscillationWindow ?? 0.85;
+
         this.stuckTimer += dt;
-        if (this.stuckTimer >= 0.45) {
+        this._oscTimer += dt;
+        let isOscillating = false;
+        if (this._oscTimer >= stuckInterval * 2.1) {
+          const oscMoved = this.position.distanceTo(this._oscCheckPos);
+          if (oscMoved < oscWindow && this.grounded && this.position.distanceTo(groundedTarget) > 2.2) {
+            isOscillating = true;
+          }
+          this._oscCheckPos.copy(this.position);
+          this._oscTimer = 0;
+        }
+
+        if (this.stuckTimer >= stuckInterval || isOscillating) {
           const moved = this.position.distanceTo(this.lastCheckPos);
-          if (moved < 0.34 && this.grounded) {
+          if ((moved < stuckMinMove || isOscillating) && this.grounded) {
             this.stuckLevel++;
             this.avoidBias *= -1;
             if (this.stuckLevel === 1) {
-              // Tier 1: lateral sidestep hop toward clear space
               this._launchBallisticJump({
                 x: this.position.x + (-wishZ * this.avoidBias + wishX) * 1.4,
                 y: this.position.y + 0.65,
                 z: this.position.z + (wishX * this.avoidBias + wishZ) * 1.4,
               });
             } else if (this.stuckLevel === 2) {
-              // Tier 2: penalize blocked A* edge & force alternate route
               if (this.pathIndex > 0 && this.pathIndex < this.path.length) {
                 this.navGraph.penalizeEdge(this.path[this.pathIndex - 1].node.id, this.path[this.pathIndex].node.id, 5.0);
               }
-              this._recomputePath(playerPos);
+              this._recomputePath(groundedTarget, true);
             } else {
-              // Tier 3: jump cleanly toward the next waypoint or dive toward player
-              const target = this.pathIndex < this.path.length ? this.path[this.pathIndex].node.pos : playerPos;
-              this._launchBallisticJump(target, target === playerPos ? { chase: true } : null);
-              this._recomputePath(playerPos);
+              const jumpGoal = this.pathIndex < this.path.length ? this.path[this.pathIndex].node.pos : groundedTarget;
+              this._launchBallisticJump(jumpGoal, jumpGoal === groundedTarget ? { chase: true } : null);
+              this._recomputePath(groundedTarget, true);
               this.stuckLevel = 0;
             }
-          } else if (moved > 0.8) {
+          } else if (moved > 0.85) {
             this.stuckLevel = 0;
           }
           this.lastCheckPos.copy(this.position);
@@ -10790,8 +11067,6 @@ _buildSuperSkatePark() {
           }
         }
 
-        // Golden trail: a golden nextbot sheds gold particles as it moves
-        // instead of the red aura dust the others kick up.
         if (this.isGolden && visible) {
           this._goldTrailAcc += dt;
           while (this._goldTrailAcc >= 0.05) {
@@ -10808,7 +11083,6 @@ _buildSuperSkatePark() {
           this.pathLine.visible = false;
         }
 
-        // Projected contact shadow (fast analytical AABB/ramp query instead of full mesh raycast)
         if (visible) {
           const shadowY = this.physics.getGroundHeightBelow(this.position.x, this.position.z, this.position.y + 0.35, 0.12);
           if (shadowY > -20) {
@@ -10842,7 +11116,6 @@ _buildSuperSkatePark() {
 
             if (distSq < r * r) {
               const stepDiff = b.maxY - this.position.y;
-              // Ground step-up OR airborne ledge-lip mantle (prevents toe-clipping platform lips)
               const canGroundStep = this.grounded && stepDiff > 0 && stepDiff <= CONFIG.stepHeight;
               const canAirMantle = !this.grounded && this.velocity.y > -4.5 && stepDiff > 0 && stepDiff <= 0.38;
               if (canGroundStep || canAirMantle) {
@@ -10859,7 +11132,6 @@ _buildSuperSkatePark() {
                 const overlap = r - dist;
                 this.position.x += nx * overlap;
                 this.position.z += nz * overlap;
-                // Smooth wall slide
                 const vn = this.velocity.x * nx + this.velocity.z * nz;
                 if (vn < 0) {
                   this.velocity.x -= nx * vn;
@@ -10880,10 +11152,6 @@ _buildSuperSkatePark() {
           }
         }
 
-        // Ramps are solid wedges, not just a walkable top skin: block entry
-        // from the sides and back. You may step onto the slope only where it
-        // is within step height of your feet; a body that clears the wedge
-        // base entirely (stacked or elevated ramps) passes underneath.
         for (const ramp of this.physics.ramps) {
           const closestX = THREE.MathUtils.clamp(this.position.x, ramp.minX, ramp.maxX);
           const closestZ = THREE.MathUtils.clamp(this.position.z, ramp.minZ, ramp.maxZ);
