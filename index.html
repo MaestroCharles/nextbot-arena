@@ -8467,13 +8467,12 @@ _buildSuperSkatePark() {
       // the same bus, summed peak near full scale (~0.95) instead of
       // clipping into mush, roughly 2-3x the perceived level of the
       // original modest crack (0.5) + thump (0.42). A shot is never silent.
-      playShotgunBlast(vol = 1) {
+      playShotgunBlast() {
         if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
-        // Dedicated blast bus with gentle saturation + limiting. vol < 1 is
-        // for remote players' shots: same blast, distance-attenuated.
+        // Dedicated blast bus with gentle saturation + limiting
         const bus = this.ctx.createGain();
-        bus.gain.value = 0.9 * Math.min(1, Math.max(0, vol));
+        bus.gain.value = 0.9;
         const shaper = this.ctx.createWaveShaper();
         const curve = new Float32Array(257);
         for (let i = 0; i < curve.length; i++) {
@@ -11985,22 +11984,8 @@ _buildSuperSkatePark() {
       return bestIdx;
     };
 
-    // Remote-shot helpers: a shotgun blast stays full-volume inside ~14m
-    // and fades to a floor of 0.22 beyond that, so other players can hear
-    // (and roughly locate) a shot without it clipping across the map. The
-    // flash is drawn at the shooter's chest, facing their yaw.
-    const sgVolumeAt = (dist) => THREE.MathUtils.clamp(14 / Math.max(14, dist), 0.22, 1);
-    const _sgFlashOrigin = new THREE.Vector3();
-    const _sgFlashDir = new THREE.Vector3();
-    const sgFlashAt = (r) => {
-      _sgFlashOrigin.set(r.pos.x, r.pos.y + 1.3, r.pos.z);
-      _sgFlashDir.set(Math.sin(r.yaw), 0, Math.cos(r.yaw));
-      shotgun.flash(camera, _sgFlashOrigin, _sgFlashDir);
-    };
-
     const fireShotgun = () => {
       chaseAudio.playShotgunBlast();
-      if (NET.mode === 'host') broadcast({ t: 'ev', k: 'sg_blast', by: NET.myId });
       cameraRig.triggerShake(0.32);
       camera.getWorldDirection(_sgDir);
       _sgDir.y *= 0.3; // damped pitch: the shot stays at bot height
@@ -13422,7 +13407,6 @@ _buildSuperSkatePark() {
         this.grounded = true;
         this.sprinting = false;
         this.dancing = false;
-        this.holdingShotgun = false;
         this.alive = true;
         this.hasState = false;
         this.sinceUpdate = 0;
@@ -13454,7 +13438,6 @@ _buildSuperSkatePark() {
         this.grounded = Boolean(s.g);
         this.sprinting = Boolean(s.sp);
         this.dancing = Boolean(s.dn);
-        this.holdingShotgun = Boolean(s.sg);
         this.sinceUpdate = 0;
         if (!this.hasState || this.pos.distanceToSquared(this.target) > 64) {
           this.pos.copy(this.target);
@@ -13494,7 +13477,6 @@ _buildSuperSkatePark() {
           sprinting: this.sprinting,
           angularVel: step / Math.max(dt, 0.001),
           dancing: this.dancing,
-          holdingShotgun: this.holdingShotgun,
         });
         this.sprite.position.set(this.pos.x, this.pos.y + 2.25, this.pos.z);
 
@@ -13928,7 +13910,6 @@ _buildSuperSkatePark() {
       g: controller.grounded ? 1 : 0,
       sp: (controller.keys.ShiftLeft || controller.keys.ShiftRight || controller.mobileInput.sprinting) ? 1 : 0,
       dn: (controller.keys.KeyE || controller.mobileInput.dancing) ? 1 : 0,
-      sg: shotgun.held ? 1 : 0,
     });
 
     const botSnapshot = (bot) => [
@@ -13972,10 +13953,6 @@ _buildSuperSkatePark() {
       others: targets ? targets.filter((t) => t.id !== NET.myId) : [],
       onClaim: (spawnIdx, byId) => {
         broadcast({ t: 'ev', k: 'sg_claim', idx: spawnIdx, by: byId });
-        // Fast-path the holder's avatar into the hold pose on the host; the
-        // state stream (sg flag) keeps it correct from here on.
-        const r = NET.remotes.get(byId);
-        if (r) r.holdingShotgun = true;
       },
     });
     const GUEST_SHOTGUN_NET = { role: 'guest' };
@@ -14110,7 +14087,6 @@ _buildSuperSkatePark() {
           vx: r2(clamp(msg.vx, 60)), vy: r2(clamp(msg.vy, 60)), vz: r2(clamp(msg.vz, 60)),
           g: msg.g ? 1 : 0,
           sp: msg.sp ? 1 : 0,
-          sg: msg.sg ? 1 : 0,
         };
         const r = NET.remotes.get(id);
         if (r && p.alive) r.applyState(p.state);
@@ -14121,17 +14097,6 @@ _buildSuperSkatePark() {
         const p = NET.players.get(id);
         if (!p || !p.alive || !shotgun.heldBy.has(id)) return;
         shotgun.heldBy.delete(id);
-        // The shot is real even on a miss: the host hears it (attenuated by
-        // distance to the shooter), sees the shooter's muzzle flash, and
-        // relays sg_blast so every other guest hears it too. The shooter
-        // already played its own blast locally and ignores the echo.
-        const shooterRemote = NET.remotes.get(id);
-        if (shooterRemote) {
-          shooterRemote.holdingShotgun = false;
-          chaseAudio.playShotgunBlast(sgVolumeAt(camera.position.distanceTo(shooterRemote.pos)));
-          sgFlashAt(shooterRemote);
-        }
-        broadcast({ t: 'ev', k: 'sg_blast', by: id });
         const bots = [chaser, ...secondaryChasers];
         const bot = bots[msg.bot | 0];
         if (bot && !bot._dead && p.state) {
@@ -14459,34 +14424,13 @@ _buildSuperSkatePark() {
         case 'sg_sync':
           shotgun.applySync(msg.items);
           break;
-        case 'sg_claim': {
+        case 'sg_claim':
           shotgun.removeAt(msg.idx | 0);
           if (msg.by === NET.myId) {
             shotgun.setHeld(true);
             chaseAudio.playShotgunPickup();
-          } else {
-            // Fast-path the claimer's avatar into the hold pose; the world
-            // snapshots (sg flag) keep it correct from here on.
-            const r = NET.remotes.get(msg.by);
-            if (r) r.holdingShotgun = true;
           }
           break;
-        }
-        case 'sg_blast': {
-          // Someone else fired. The shooter played its own blast locally,
-          // so only non-shooters land here. Play it attenuated by distance
-          // to the shooter and draw their muzzle flash.
-          if (msg.by === NET.myId) break;
-          const r = NET.remotes.get(msg.by);
-          if (r) {
-            r.holdingShotgun = false;
-            chaseAudio.playShotgunBlast(sgVolumeAt(camera.position.distanceTo(r.pos)));
-            sgFlashAt(r);
-          } else {
-            chaseAudio.playShotgunBlast(0.5);
-          }
-          break;
-        }
         case 'bot_killed':
           applyBotKillByIndex(msg.idx | 0, false);
           showBanner('A Nextbot was destroyed', 2000, true);
