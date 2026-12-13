@@ -1889,6 +1889,10 @@
 
     #char-preview-canvas { position: absolute; top: 0; right: 0; width: 55%; height: 100%; display: none; pointer-events: none; }
     @media (max-width: 680px) { #char-preview-canvas { display: none !important; } }
+
+    #cos-shirt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: 100%; max-height: 236px; overflow-y: auto; padding-right: 2px; }
+    #cos-shirt-grid .bot-pick-tile { width: auto; }
+    #cos-shirt-grid .bot-pick-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 </style>
 </head>
 <body class="in-main-menu">
@@ -1979,8 +1983,8 @@
         </div>
         <div class="char-row">
           <span class="char-stat">Shirt</span>
-          <select class="char-select" id="cos-shirt"></select>
         </div>
+        <div id="cos-shirt-grid" role="group" aria-label="Shirt graphics"></div>
         <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
         <div class="menu-net-title">Map</div>
     <div class="map-picker" id="map-picker" role="group" aria-label="Map">
@@ -3151,23 +3155,30 @@
 
       setShirt(tex, texId) {
         // The shirt graphic is ONE whole image on a print panel fitted to
-        // the front of the chest — like a graphic tee — instead of a
-        // texture smeared across the separate torso pieces.
+        // the chest — front AND back, like a real graphic tee — instead of
+        // a texture smeared across the separate torso pieces. The material
+        // is unlit and exempt from tone mapping, so the print reads at
+        // full brightness in any lighting (dark rooms, blackout, daylight).
         if (tex) {
           if (!this._shirtMesh) {
-            this._shirtMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.42, 0.52),
-              new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.0, transparent: true })
-            );
+            const geo = new THREE.PlaneGeometry(0.42, 0.52);
+            const mat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
+            this._shirtMesh = new THREE.Mesh(geo, mat);
             this._shirtMesh.position.set(0, 0, 0.148);
             this.chest.add(this._shirtMesh);
+            this._shirtMeshBack = new THREE.Mesh(geo, mat);
+            this._shirtMeshBack.position.set(0, 0, -0.148);
+            this._shirtMeshBack.rotation.y = Math.PI;
+            this.chest.add(this._shirtMeshBack);
           }
           this._shirtMesh.material.map = tex;
           this._shirtMesh.material.needsUpdate = true;
           this._shirtMesh.visible = true;
+          this._shirtMeshBack.visible = true;
           this._shirtTexId = texId || null;
         } else if (this._shirtMesh) {
           this._shirtMesh.visible = false;
+          this._shirtMeshBack.visible = false;
           this._shirtMesh.material.map = null;
           this._shirtMesh.material.needsUpdate = true;
           this._shirtTexId = null;
@@ -15133,23 +15144,46 @@ _buildColosseum() {
       sel.value = COSMETICS.equipped[slot] || '';
     };
 
-    const fillShirtSelect = (sel) => {
-      if (!sel) return;
-      const sig = `${MediaLibrary.bots.length}|${COSMETICS.equipped.shirt || ''}`;
-      if (sel._sig === sig) { sel.value = COSMETICS.equipped.shirt || ''; return; }
-      sel._sig = sig;
-      sel.innerHTML = '';
-      const none = document.createElement('option');
-      none.value = '';
-      none.textContent = 'Default shirt';
-      sel.appendChild(none);
-      for (const b of MediaLibrary.bots) {
-        const o = document.createElement('option');
-        o.value = b.id;
-        o.textContent = b.name;
-        sel.appendChild(o);
+    const fillShirtGrid = () => {
+      const grid = document.getElementById('cos-shirt-grid');
+      if (!grid) return;
+      const sig = `${MediaLibrary.bots.length}`;
+      if (grid._sig !== sig) {
+        grid._sig = sig;
+        grid.replaceChildren();
+        const addTile = (id, label, url) => {
+          const tile = document.createElement('button');
+          tile.type = 'button';
+          tile.className = 'bot-pick-tile';
+          tile.dataset.shirt = id;
+          tile.setAttribute('aria-pressed', 'false');
+          if (url) {
+            const img = document.createElement('img');
+            img.alt = label;
+            img.decoding = 'async';
+            img.src = url;
+            tile.appendChild(img);
+          } else {
+            const mark = document.createElement('span');
+            mark.className = 'bot-pick-random-mark';
+            mark.textContent = '✕';
+            tile.appendChild(mark);
+          }
+          const name = document.createElement('span');
+          name.className = 'bot-pick-name';
+          name.textContent = label;
+          tile.appendChild(name);
+          grid.appendChild(tile);
+        };
+        addTile('', 'None', '');
+        for (const b of MediaLibrary.bots) addTile(b.id, botFaceLabel(b), b.url);
       }
-      sel.value = COSMETICS.equipped.shirt || '';
+      const current = COSMETICS.equipped.shirt || '';
+      for (const tile of grid.querySelectorAll('.bot-pick-tile')) {
+        const on = (tile.dataset.shirt || '') === current;
+        tile.classList.toggle('is-on', on);
+        tile.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
     };
 
     const refreshCharMenu = () => {
@@ -15173,7 +15207,7 @@ _buildColosseum() {
       fillCosSelect(document.getElementById('cos-cape'), 'cape');
       fillCosSelect(document.getElementById('cos-hat'), 'hat');
       fillCosSelect(document.getElementById('cos-trail'), 'trail');
-      fillShirtSelect(document.getElementById('cos-shirt'));
+      fillShirtGrid();
     };
 
     for (const stat of ['speed', 'jump', 'power']) {
@@ -15214,12 +15248,15 @@ _buildColosseum() {
       });
     }
     {
-      const shirtSel = document.getElementById('cos-shirt');
-      if (shirtSel) shirtSel.addEventListener('change', () => {
-        COSMETICS.equipped.shirt = shirtSel.value || null;
+      const shirtGrid = document.getElementById('cos-shirt-grid');
+      if (shirtGrid) shirtGrid.addEventListener('click', (e) => {
+        const tile = e.target.closest('.bot-pick-tile');
+        if (!tile) return;
+        COSMETICS.equipped.shirt = tile.dataset.shirt || null;
         COSMETICS.save();
         applyLocalCosmetics();
         announceProgression();
+        fillShirtGrid();
       });
     }
     refreshCharMenu();
