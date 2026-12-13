@@ -11,6 +11,11 @@
       "file": "nextbot_angry_bird.webp"
     },
     {
+      "id": "nextbot_arnold_schwarzenegger.webp",
+      "name": "Nextbot Arnold Schwarzenegger",
+      "file": "nextbot_arnold_schwarzenegger.webp"
+    },
+    {
       "id": "nextbot_batman.webp",
       "name": "Nextbot Batman",
       "file": "nextbot_batman.webp"
@@ -371,6 +376,11 @@
       "id": "nextbot_angry_bird.mp3",
       "name": "Nextbot Angry Bird",
       "file": "nextbot_angry_bird.mp3"
+    },
+    {
+      "id": "nextbot_arnold_schwarzenegger.mp3",
+      "name": "Nextbot Arnold Schwarzenegger",
+      "file": "nextbot_arnold_schwarzenegger.mp3"
     },
     {
       "id": "nextbot_batman.mp3",
