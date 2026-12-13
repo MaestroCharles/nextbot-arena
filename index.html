@@ -2010,6 +2010,7 @@
       <button class="map-btn" type="button" data-map="base" aria-pressed="false">Military Base</button>
       <button class="map-btn" type="button" data-map="hospital" aria-pressed="false">Hospital</button>
       <button class="map-btn" type="button" data-map="colosseum" aria-pressed="false">Colosseum</button>
+      <button class="map-btn" type="button" data-map="venator" aria-pressed="false">Venator Hangar</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
         <button class="btn-menu-secondary" id="btn-map-back" type="button">Back</button>
@@ -2554,7 +2555,7 @@
     };
 
 
-    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum'];
+    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum', 'venator'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -7688,12 +7689,292 @@ _buildColosseum() {
     });
   }
 
+_buildVenatorHangar() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Deep Space Sky, Venator Decking, Republic Runway & Bulkhead Textures ──
+    const makeTex = (w, h, rx, ry, drawFn, repeat = true) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      if (repeat) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(rx, ry);
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const skyTex = makeTex(1024, 512, 1, 1, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0,  '#03060d');
+      grad.addColorStop(0.55, '#081224');
+      grad.addColorStop(1.0,  '#101c30');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      const neb = g.createRadialGradient(w * 0.65, h * 0.28, 12, w * 0.65, h * 0.28, 220);
+      neb.addColorStop(0, 'rgba(70,130,220,0.28)');
+      neb.addColorStop(1, 'rgba(10,20,40,0)');
+      g.fillStyle = neb;
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 650; i++) {
+        const sx = (i * 197 + 31) % w;
+        const sy = (i * 113 + 17) % (h * 0.85);
+        const r = (i % 7 === 0) ? 1.8 : 1.0;
+        g.fillStyle = i % 11 === 0 ? '#a8d8ff' : '#ffffff';
+        g.fillRect(sx, sy, r, r);
+      }
+    }, false);
+
+    const deckTex = makeTex(512, 512, 20, 20, (g, w, h) => {
+      g.fillStyle = '#2b313a';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#191e24';
+      g.lineWidth = 4;
+      g.strokeRect(2, 2, w - 4, h - 4);
+      g.beginPath();
+      g.moveTo(0, h * 0.5); g.lineTo(w, h * 0.5);
+      g.moveTo(w * 0.5, 0); g.lineTo(w * 0.5, h);
+      g.stroke();
+      g.fillStyle = 'rgba(190,210,235,0.06)';
+      g.fillRect(16, 16, w * 0.5 - 32, h * 0.5 - 32);
+      g.fillRect(w * 0.5 + 16, h * 0.5 + 16, w * 0.5 - 32, h * 0.5 - 32);
+    });
+
+    const runwayTex = makeTex(256, 512, 1, 8, (g, w, h) => {
+      g.fillStyle = '#8f1d22';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#d9a828';
+      g.fillRect(0, 0, 18, h);
+      g.fillRect(w - 18, 0, 18, h);
+      g.fillStyle = '#252a32';
+      g.fillRect(18, 0, 12, h);
+      g.fillRect(w - 30, 0, 12, h);
+      g.fillStyle = 'rgba(235,244,255,0.75)';
+      g.fillRect(w * 0.5 - 6, 40, 12, 160);
+      g.fillRect(w * 0.5 - 6, 296, 12, 160);
+    });
+
+    const bulkheadTex = makeTex(512, 512, 12, 2, (g, w, h) => {
+      g.fillStyle = '#9aa3ad';
+      g.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 128) {
+        g.fillStyle = '#474f59';
+        g.fillRect(x, 0, 18, h);
+        g.fillStyle = '#dff6ff';
+        g.fillRect(x + 42, 72, 16, 148);
+        g.fillRect(x + 70, 72, 16, 148);
+        g.fillStyle = '#2a3038';
+        for (let y = 84; y < 212; y += 22) {
+          g.fillRect(x + 42, y, 44, 5);
+        }
+      }
+      g.fillStyle = '#8f1d22';
+      g.fillRect(0, h - 135, w, 46);
+      g.fillStyle = '#333a42';
+      g.fillRect(0, h - 89, w, 89);
+    });
+
+    const catwalkTex = makeTex(256, 256, 8, 2, (g, w, h) => {
+      g.fillStyle = '#434b54';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#252a30';
+      g.lineWidth = 3;
+      for (let i = 0; i < w; i += 32) {
+        g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.stroke();
+        g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke();
+      }
+      g.fillStyle = '#9e1f24';
+      g.fillRect(0, 0, w, 14);
+      g.fillRect(0, h - 14, w, 14);
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat    = makeMat({ map: deckTex, roughness: 0.42, metalness: 0.48 });
+    const runwayMat   = makeMat({ map: runwayTex, roughness: 0.50, metalness: 0.25 });
+    const bulkheadMat = makeMat({ map: bulkheadTex, roughness: 0.65, metalness: 0.32 });
+    const catwalkMat  = makeMat({ map: catwalkTex, roughness: 0.55, metalness: 0.45 });
+    const darkHullMat = makeMat({ color: 0x353c45, roughness: 0.55, metalness: 0.45 });
+    const shipWhite   = makeMat({ color: 0xe3e7eb, roughness: 0.38, metalness: 0.28 });
+    const repCrimson  = makeMat({ color: 0x9e1f24, roughness: 0.45, metalness: 0.22 });
+    const canopyMat   = makeMat({ color: 0x101824, roughness: 0.18, metalness: 0.72 });
+    const shieldMat   = makeMat({ color: 0x4cc9ff, emissive: 0x2299ee, emissiveIntensity: 1.4, transparent: true, opacity: 0.42, roughness: 0.1 });
+    const engineMat   = makeMat({ color: 0xb8f2ff, emissive: 0x5cd6ff, emissiveIntensity: 1.9, roughness: 0.2 });
+    const turretMat   = makeMat({ color: 0x7eff96, emissive: 0x2ee052, emissiveIntensity: 1.5, roughness: 0.2 });
+    const holoMat     = makeMat({ color: 0x6ce0ff, emissive: 0x2bb8ff, emissiveIntensity: 1.6, transparent: true, opacity: 0.55, roughness: 0.1 });
+
+    const haloTex = ProceduralTextures.createSoftRadial('rgba(140,225,255,0.72)', 'rgba(60,165,255,0)', 128);
+    this._themeTex.push(haloTex);
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55
+    });
+    this._themeMats.push(haloMat);
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addDecoMesh = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+      this._dynGeos.push(geo);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      this.scene.add(mesh);
+      this._spawned.push(mesh);
+    };
+
+    // ── 0. Polished Venator Hangar Floor, Crimson Runway Strip & 18m Hull Bulkheads ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, floorMat, true, false);
+    addDecoMesh(new THREE.PlaneGeometry(10.0, 96.0), runwayMat, 0, 0.018, 0, -Math.PI / 2, 0, 0);
+
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, bulkheadMat, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, bulkheadMat, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, bulkheadMat, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, bulkheadMat, true, false);
+
+    // Glowing Blue Mag-Field Hangar Blast Bay Doors (North & South ends)
+    this._addBox(0, 0.2, -49.6, 22.0, 13.0, 0.35, shieldMat, false, false);
+    this._addBox(0, 0.2,  49.6, 22.0, 13.0, 0.35, shieldMat, false, false);
+
+    // Retracted Overhead Dorsal Hangar Bay Blast Doors (framing the open starfield sky)
+    span(-49.0, -24.0, 15.8, 17.4, -49.0, 49.0, darkHullMat, false, false);
+    span( 24.0,  49.0, 15.8, 17.4, -49.0, 49.0, darkHullMat, false, false);
+    span(-24.0, -22.2, 15.6, 17.6, -49.0, 49.0, repCrimson, false, false);
+    span( 22.2,  24.0, 15.6, 17.6, -49.0, 49.0, repCrimson, false, false);
+
+    let lIdx = 0;
+    for (const lz of [-30, 0, 30]) {
+      for (const lx of [-48.5, 48.5]) {
+        const sp = new THREE.Sprite(haloMat);
+        sp.position.set(lx, 7.0, lz);
+        sp.scale.set(8.5, 8.5, 1);
+        this.scene.add(sp);
+        this._spawned.push(sp);
+        this.wallLanterns.push({
+          lightPos: new THREE.Vector3(lx * 0.94, 6.2, lz),
+          halo: sp, phase: lIdx * 1.3, speed: 1.5,
+        });
+        lIdx++;
+      }
+    }
+
+    // ── 1. Continuous U-Shaped Flight-Control Catwalks & North Bridge Overlook (y = 4.0m) ──
+    span(-36.0, 36.0, 3.55, 4.0, -38.0, -28.0, catwalkMat);
+    for (const cx of [-34.5, -18.0, 0, 18.0, 34.5]) {
+      for (const cz of [-36.5, -29.5]) this._addBox(cx, 0, cz, 1.6, 3.55, 1.6, darkHullMat, true, true);
+    }
+    span(-36.0, 36.0, 4.0, 5.1, -38.0, -37.2, bulkheadMat);
+    this._addBox(0, 4.0, -33.0, 5.0, 1.0, 2.8, darkHullMat, true, true);
+    addDecoMesh(new THREE.CylinderGeometry(1.1, 1.5, 1.3, 12), holoMat, 0, 5.65, -33.0);
+
+    span(-38.0, -28.0, 3.55, 4.0, -28.0, 22.0, catwalkMat);
+    for (const cz of [-18.0, -4.0, 10.0, 20.5]) {
+      this._addBox(-36.5, 0, cz, 1.6, 3.55, 1.6, darkHullMat);
+      this._addBox(-29.5, 0, cz, 1.6, 3.55, 1.6, darkHullMat);
+    }
+    this._addWedgeRamp(-36.0, -30.0, 22.0, 34.0, 0, 4.0, '-z', catwalkMat);
+    this._addWedgeRamp(-28.0, -18.0, -2.0,  4.0, 0, 4.0, '-x', catwalkMat);
+
+    span(28.0, 38.0, 3.55, 4.0, -28.0, 22.0, catwalkMat);
+    for (const cz of [-18.0, -4.0, 10.0, 20.5]) {
+      this._addBox(29.5, 0, cz, 1.6, 3.55, 1.6, darkHullMat);
+      this._addBox(36.5, 0, cz, 1.6, 3.55, 1.6, darkHullMat);
+    }
+    this._addWedgeRamp(30.0, 36.0, 22.0, 34.0, 0, 4.0, '-z', catwalkMat);
+    this._addWedgeRamp(18.0, 28.0, -2.0,  4.0, 0, 4.0, '+x', catwalkMat);
+
+    // ── 2. Parked Republic LAAT/i Gunship (Center-North Bay, spawn (0, 10) clear) ──
+    this._addBox(0, 0,   -13.0, 5.2, 1.2, 11.0, shipWhite, true, true);
+    this._addBox(0, 1.2, -14.0, 3.8, 1.4,  7.6, repCrimson, true, true);
+    addDecoMesh(new THREE.BoxGeometry(11.6, 0.35, 3.2), shipWhite, 0, 2.25, -14.5);
+    addDecoMesh(new THREE.BoxGeometry(2.4, 0.85, 2.2), canopyMat, 0, 1.85, -9.8, 0.35, 0, 0);
+    addDecoMesh(new THREE.SphereGeometry(0.65, 10, 10), turretMat, -5.8, 2.25, -14.5);
+    addDecoMesh(new THREE.SphereGeometry(0.65, 10, 10), turretMat,  5.8, 2.25, -14.5);
+    this._addBox(-1.1, 1.6, -18.0, 0.8, 0.8, 0.4, engineMat, false, false);
+    this._addBox( 1.1, 1.6, -18.0, 0.8, 0.8, 0.4, engineMat, false, false);
+
+    // ── 3. Two Parked Republic Starfighters (Flanking Launch Strip at x: ±14.5, z: -14) ──
+    for (const sx of [-14.5, 14.5]) {
+      this._addBox(sx, 0,   -14.0, 4.2, 1.1,  8.6, shipWhite, true, true);
+      this._addBox(sx, 1.1, -15.2, 1.8, 0.75, 3.6, canopyMat, true, true);
+      addDecoMesh(new THREE.ConeGeometry(1.7, 3.4, 4), repCrimson, sx, 0.55, -8.0, Math.PI / 2, Math.PI / 4, 0);
+      this._addBox(sx, 0.35, -15.6, 7.2, 0.25, 2.8, repCrimson, false, false);
+      this._addBox(sx - 1.1, 0.4, -18.4, 0.9, 0.5, 0.3, engineMat, false, false);
+      this._addBox(sx + 1.1, 0.4, -18.4, 0.9, 0.5, 0.3, engineMat, false, false);
+    }
+
+    // ── 4. South Launch Control Platform (y = 3.2m) & Armored Republic Cargo Crates ──
+    span(-18.0, 18.0, 0, 3.2, 28.0, 38.0, catwalkMat);
+    this._addWedgeRamp(-28.0, -18.0, 30.0, 36.0, 0, 3.2, '+x', catwalkMat);
+    this._addWedgeRamp( 18.0,  28.0, 30.0, 36.0, 0, 3.2, '-x', catwalkMat);
+    this._addBox(-11.0, 0, 16.0, 3.6, 1.5, 2.4, darkHullMat, true, true);
+    this._addBox( 11.0, 0, 16.0, 3.6, 1.5, 2.4, darkHullMat, true, true);
+    this._addBox(-11.0, 0.65, 16.0, 3.7, 0.24, 2.5, repCrimson, false, false);
+    this._addBox( 11.0, 0.65, 16.0, 3.7, 0.24, 2.5, repCrimson, false, false);
+
+    // ── 5. Bot Parkour Navigation Graph ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);
+    addN('g_center', 0, 0, 0, true);
+    addN('g_w_sbot', -33.0, 0, 36.0, true); addN('g_e_sbot', 33.0, 0, 36.0, true);
+    addN('g_w_mbot', -16.0, 0,  1.0, true); addN('g_e_mbot', 16.0, 0,  1.0, true);
+    addN('g_s_wbot', -30.0, 0, 33.0, true); addN('g_s_ebot', 30.0, 0, 33.0, true);
+
+    addN('u_sw', -33.0, 4.0, 18.0); addN('u_wm', -33.0, 4.0,   1.0);
+    addN('u_nw', -33.0, 4.0,-33.0); addN('u_nc',   0.0, 4.0, -30.0);
+    addN('u_ne',  33.0, 4.0,-33.0); addN('u_em',  33.0, 4.0,   1.0);
+    addN('u_se',  33.0, 4.0, 18.0);
+
+    addE('g_w_sbot', 'u_sw', 'ramp'); addE('g_w_mbot', 'u_wm', 'ramp');
+    addE('g_e_sbot', 'u_se', 'ramp'); addE('g_e_mbot', 'u_em', 'ramp');
+    addE('u_sw', 'u_wm', 'walk'); addE('u_wm', 'u_nw', 'walk');
+    addE('u_nw', 'u_nc', 'walk'); addE('u_nc', 'u_ne', 'walk');
+    addE('u_ne', 'u_em', 'walk'); addE('u_em', 'u_se', 'walk');
+    addE('u_nc', 'g_center', 'drop'); addE('u_wm', 'g_center', 'drop'); addE('u_em', 'g_center', 'drop');
+
+    addN('gunship', 0, 2.6, -14.0);
+    addE('g_center', 'gunship', 'jump');
+    addE('gunship', 'u_nc', 'jump');
+
+    addN('s_plat_w', -12.0, 3.2, 33.0); addN('s_plat_c', 0, 3.2, 33.0); addN('s_plat_e', 12.0, 3.2, 33.0);
+    addE('g_s_wbot', 's_plat_w', 'ramp'); addE('g_s_ebot', 's_plat_e', 'ramp');
+    addE('s_plat_w', 's_plat_c', 'walk'); addE('s_plat_c', 's_plat_e', 'walk');
+    addE('s_plat_c', 'g_spawn', 'drop');
+
+    // ── 6. Power-Up Spawns & Crisp Star Destroyer Hangar Lighting ──
+    for (const [x, y, z] of [
+      [0, 2.6, -14.0], [0, 4.0, -30.0], [-33.0, 4.0, 1.0], [33.0, 4.0, 1.0],
+      [-33.0, 4.0, -33.0], [33.0, 4.0, -33.0], [0, 3.2, 33.0],
+      [-14.5, 1.1, -11.0], [14.5, 1.1, -11.0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0x8fb8de, hemiGround: 0x262c36, hemi: 0.72,
+      sun: 0xdceeff, sunI: 1.08,
+      bounce: 0x4b749e, bounceI: 0.34,
+      fog: 0x101824, bg: 0x050912, fogDensity: 0.011,
+      sky: 0xffffff, skyTex, lantern: 0x9ce3ff, wall: 0x7accff, exposure: 0.96,
+    });
+  }
+
       loadMap(id, seed = 1) {
-        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum'];
+        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum', 'venator'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum' };
+        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -7735,6 +8016,10 @@ _buildColosseum() {
         }
         if (nextId === 'colosseum') {
           this._buildColosseum();
+          return true;
+        }
+        if (nextId === 'venator') {
+          this._buildVenatorHangar();
           return true;
         }
         return true;
