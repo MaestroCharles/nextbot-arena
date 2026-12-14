@@ -3,6 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <!--
+    script-src uses 'unsafe-inline' because the game is one inline module script.
+    Hashes would break the next inline-script edit. 'unsafe-eval' is not used.
+    Google Fonts are the only off-origin loads besides the room relay.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' wss://nextbot-arena-room.nextbot-arena.workers.dev https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <title>Nextbot Arena</title>
   <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -2302,8 +2308,6 @@
     </button>
   </div>
 
-  <!-- PeerJS (bundled classic build in lib/) must load BEFORE the game module so window.Peer exists -->
-  <script src="lib/peerjs.min.js"></script>
   <script type="module">
     import * as THREE from './lib/three.module.js';
 
@@ -14869,9 +14873,8 @@ _buildVenatorHangar() {
 
     // =========================================================================
     // 10. MULTIPLAYER (star topology, host-authoritative)
-    // Default transport: WebSocket relay (Cloudflare Worker + Durable Object, one object per room code).
+    // Transport: WebSocket relay (Cloudflare Worker + Durable Object, one object per room code).
     // The relay only forwards frames; the host browser still simulates the whole game.
-    // Legacy PeerJS/WebRTC path (Google STUN, no TURN) only with ?p2p=1 — it fails on many networks.
     // =========================================================================
     const NET = {
       mode: 'solo',            // 'solo' | 'host' | 'guest'
@@ -14894,30 +14897,24 @@ _buildVenatorHangar() {
     };
 
     const MAX_PLAYERS = 8;
-    // Relay URL is filled in by build.py from relay_config.json. ?relay=ws://127.0.0.1:8787 overrides for local tests.
+    // Locked production relay. Query (?relay=) and hash cannot change it.
+    // A local worker is allowed only when this page itself is on localhost or 127.0.0.1,
+    // and only as ws(s)://localhost or ws(s)://127.0.0.1 (optional port, no path).
     const NBA_RELAY_DEFAULT = 'wss://nextbot-arena-room.nextbot-arena.workers.dev';
-    const NET_QS = new URLSearchParams(location.search);
-    const NET_USE_P2P = NET_QS.get('p2p') === '1';
     const NBA_RELAY_URL = (() => {
-      const o = NET_QS.get('relay') || '';
-      if (/^wss:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o) || /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o)) return o;
+      const host = String(location.hostname || '').toLowerCase();
+      if (host !== 'localhost' && host !== '127.0.0.1') return NBA_RELAY_DEFAULT;
+      let override = '';
+      try { override = new URLSearchParams(location.search).get('relay') || ''; } catch (_) {}
+      if (/^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(override)) return override;
       return NBA_RELAY_DEFAULT;
     })();
     // Send rates. Relay messages are metered (Durable Object free tier: 100k requests/day,
-    // incoming WS messages count 20:1), so the relay path runs slower than the old 20 Hz P2P path.
+    // incoming WS messages count 20:1).
     // 8 players: host 10/s + 7 guests x 8/s = 66 msg/s = 3.3 req/s, roughly 8 h of full-room play per UTC day.
-    const HOST_TICK = NET_USE_P2P ? 0.05 : 0.1;   // host world snapshot: 20 Hz P2P / 10 Hz relay
-    const GUEST_TICK = NET_USE_P2P ? 0.05 : 0.125; // guest player state: 20 Hz P2P / 8 Hz relay
+    const HOST_TICK = 0.1;    // host world snapshot: 10 Hz
+    const GUEST_TICK = 0.125; // guest player state: 8 Hz
     const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const PEER_OPTIONS = {
-      debug: 1,
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-        ],
-      },
-    };
 
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
     const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -14935,9 +14932,9 @@ _buildVenatorHangar() {
       const type = err && err.type;
       if (type === 'relay-unreachable') return 'Could not reach the room server. Check your internet connection and try again.';
       if (type === 'relay-config') return 'Multiplayer server is not configured in this build.';
-      if (type === 'browser-incompatible') return 'This browser does not support WebRTC multiplayer.';
+      if (type === 'browser-incompatible') return 'This browser cannot open a multiplayer room.';
       if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
-        return 'Could not reach the PeerJS matchmaking server. Check your connection and try again.';
+        return 'Could not reach the room server. Check your connection and try again.';
       }
       if (type === 'unavailable-id') return 'Could not get a free room code. Try again.';
       return `Connection error (${type || 'unknown'}). Try again.`;
@@ -15113,7 +15110,6 @@ _buildVenatorHangar() {
         this.conns.clear();
       }
     }
-    const PeerImpl = () => (NET_USE_P2P ? window.Peer : RelayPeer);
 
     const getMySlot = () => {
       if (NET.mode === 'solo') return 0;
@@ -16291,15 +16287,10 @@ _buildVenatorHangar() {
 
     // --- Host: room lifecycle ---
     const startHosting = (name, attempt = 0) => {
-      if (NET_USE_P2P && typeof window.Peer !== 'function') {
-        setMenuStatus('Multiplayer library failed to load (lib/peerjs.min.js).', true);
-        return;
-      }
       const code = makeRoomCode();
       NET.connecting = true;
       setMenuStatus(`Opening room ${code}…`);
-      const Impl = PeerImpl();
-      const peer = new Impl(`nba-room-${code}`, PEER_OPTIONS);
+      const peer = new RelayPeer(`nba-room-${code}`);
       NET.peer = peer;
       let opened = false;
 
@@ -16331,7 +16322,6 @@ _buildVenatorHangar() {
       });
 
       peer.on('disconnected', () => {
-        // Lost the signaling socket; existing WebRTC links keep working. Reconnect so new friends can join.
         if (NET.peer === peer && !peer.destroyed) {
           try { peer.reconnect(); } catch (_) {}
         }
@@ -16496,14 +16486,9 @@ _buildVenatorHangar() {
 
     // --- Guest: joining + applying host state ---
     const startJoining = (name, code) => {
-      if (NET_USE_P2P && typeof window.Peer !== 'function') {
-        setMenuStatus('Multiplayer library failed to load (lib/peerjs.min.js).', true);
-        return;
-      }
       NET.connecting = true;
       setMenuStatus(`Connecting to room ${code}…`);
-      const Impl = PeerImpl();
-      const peer = new Impl(PEER_OPTIONS);
+      const peer = new RelayPeer();
       NET.peer = peer;
       NET.myName = name;
       let welcomed = false;
@@ -16511,11 +16496,9 @@ _buildVenatorHangar() {
       const failTimer = setTimeout(() => {
         if (!welcomed && NET.peer === peer) {
           teardownNet();
-          setMenuStatus(NET_USE_P2P
-            ? 'Could not reach that room. Check the code — or one of your networks may block direct (peer-to-peer) connections.'
-            : 'The room server did not answer in time. Check your internet connection and try again.', true);
+          setMenuStatus('The room server did not answer in time. Check your internet connection and try again.', true);
         }
-      }, NET_USE_P2P ? 15000 : 10000);
+      }, 10000);
 
       peer.on('open', () => {
         if (NET.peer !== peer) return;
@@ -17495,7 +17478,7 @@ _buildVenatorHangar() {
     // Read-only debug snapshot for smoke tests / the browser console: window.__nbaDebug()
     window.__nbaDebug = () => ({
       mode: NET.mode,
-      transport: NET_USE_P2P ? 'p2p' : 'relay',
+      transport: 'relay',
       relay: NBA_RELAY_URL,
       code: NET.code,
       myId: NET.myId,
