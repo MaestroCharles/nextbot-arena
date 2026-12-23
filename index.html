@@ -3018,6 +3018,10 @@
         collarTrim.rotation.x = Math.PI / 2;
         collarTrim.position.set(0, 0.298, 0.002);
         this.chest.add(collarTrim);
+        // Kept so a worn T-shirt can hide the tunic collar (a tee has its
+        // own crew neck; the tunic collar poking through looked wrong).
+        this._tunicCollar = collar;
+        this._tunicCollarTrim = collarTrim;
 
         // --- NECK & HEAD ---
         this.neck = new THREE.Group();
@@ -3206,36 +3210,57 @@
       }
 
       setShirt(tex, texId) {
-        // A graphic TEE, not a wrapped picture (Brian's call, Dec 23): the
-        // torso tube is now plain off-white fabric, and the bot image sits
-        // on the CHEST as a print — a curved front panel that hugs the
-        // torso's own elliptical profile, the way a real screen-printed
-        // tee looks. The print material is unlit and exempt from tone
-        // mapping so the art reads at full brightness in any lighting.
-        // The texture is cloned per rig so the shared bot-face texture
-        // that the actual nextbots use is never disturbed.
+        // A FORM-FITTING graphic tee (Brian, Dec 23, ref: a tight athletic
+        // tee). The old tube hung ~20mm off the body all the way around
+        // and stopped mid-waist with no sleeves — a chunky barrel vest.
+        // Now the fabric follows the body's own taper (chest 0.185 ->
+        // waist 0.145) with only ~7mm of ease, runs from the crew neck
+        // down to a hem at the belt, and gets short sleeves on the upper
+        // arms plus its own collar ring (the tunic collar hides while a
+        // shirt is worn). The bot image stays a chest print: a curved
+        // front panel hugging the fitted profile. The print material is
+        // unlit / tone-mapping exempt so the art reads at full brightness;
+        // the texture is cloned per rig so the shared bot-face texture
+        // the actual nextbots use is never disturbed.
         if (tex) {
           if (!this._shirtMesh) {
+            const fabric = new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 0.88, metalness: 0.0 });
+            this._shirtFabric = fabric;
+            // Body: lathe in CHEST space, radii = body radius + ~0.007.
             const profile = [
-              new THREE.Vector2(0.225, -0.20),
-              new THREE.Vector2(0.200, -0.06),
-              new THREE.Vector2(0.190, 0.10),
-              new THREE.Vector2(0.193, 0.26),
+              new THREE.Vector2(0.167, -0.245), // hem at the belt
+              new THREE.Vector2(0.170, -0.20),
+              new THREE.Vector2(0.165, -0.13), // waist
+              new THREE.Vector2(0.168, -0.05),
+              new THREE.Vector2(0.177, 0.05),
+              new THREE.Vector2(0.180, 0.13), // chest
+              new THREE.Vector2(0.184, 0.20),
+              new THREE.Vector2(0.188, 0.255), // up to the neck
             ];
-            const geo = new THREE.LatheGeometry(profile, 24);
-            const mat = new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 0.92, metalness: 0.0 });
-            this._shirtMesh = new THREE.Mesh(geo, mat);
-            this._shirtMesh.scale.set(1.12, 1, 0.74);
-            this._shirtMesh.position.set(0, 0.03, 0);
+            this._shirtMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 24), fabric);
+            this._shirtMesh.scale.set(1.10, 1, 0.76);
             this.chest.add(this._shirtMesh);
-            // Front print panel: an open cylinder segment centered on +Z
-            // (the chest), radii a touch proud of the lathe profile at
-            // every height so it never z-fights or sinks into the fabric.
-            const printGeo = new THREE.CylinderGeometry(0.202, 0.222, 0.28, 20, 1, true, -0.825, 1.65);
+            // Short sleeves on the upper arms (children of the shoulders,
+            // so they swing with the arms like real sleeves).
+            this._shirtSleeves = [];
+            for (const arm of [this.leftArm, this.rightArm]) {
+              const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.061, 0.15, 14), fabric);
+              sleeve.position.y = -0.085;
+              arm.shoulder.add(sleeve);
+              this._shirtSleeves.push(sleeve);
+            }
+            // Crew-neck collar ring.
+            this._shirtCollar = new THREE.Mesh(new THREE.TorusGeometry(0.070, 0.013, 8, 20), fabric);
+            this._shirtCollar.rotation.x = Math.PI / 2;
+            this._shirtCollar.position.set(0, 0.268, 0.002);
+            this._shirtCollar.scale.set(1.08, 0.82, 1);
+            this.chest.add(this._shirtCollar);
+            // Front print panel, fitted to the new profile.
+            const printGeo = new THREE.CylinderGeometry(0.190, 0.180, 0.24, 20, 1, true, -0.75, 1.5);
             const printMat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
             this._shirtPrint = new THREE.Mesh(printGeo, printMat);
-            this._shirtPrint.scale.set(1.13, 1, 0.75);
-            this._shirtPrint.position.set(0, 0.06, 0);
+            this._shirtPrint.scale.set(1.11, 1, 0.77);
+            this._shirtPrint.position.set(0, 0.10, 0);
             this.chest.add(this._shirtPrint);
           }
           if (this._shirtTexId !== texId || !this._shirtTex) {
@@ -3252,10 +3277,18 @@
           }
           this._shirtMesh.visible = true;
           this._shirtPrint.visible = true;
+          this._shirtCollar.visible = true;
+          for (const s of this._shirtSleeves) s.visible = true;
+          if (this._tunicCollar) this._tunicCollar.visible = false;
+          if (this._tunicCollarTrim) this._tunicCollarTrim.visible = false;
           this._shirtTexId = texId || null;
         } else if (this._shirtMesh) {
           this._shirtMesh.visible = false;
           if (this._shirtPrint) this._shirtPrint.visible = false;
+          if (this._shirtCollar) this._shirtCollar.visible = false;
+          if (this._shirtSleeves) for (const s of this._shirtSleeves) s.visible = false;
+          if (this._tunicCollar) this._tunicCollar.visible = true;
+          if (this._tunicCollarTrim) this._tunicCollarTrim.visible = true;
           this._shirtTexId = null;
         }
       }
