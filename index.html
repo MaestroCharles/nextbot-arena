@@ -1126,6 +1126,30 @@
       display: block;
     }
 
+    /* Minimap (top-right, player-centered: you are the green dot, the
+       world scrolls around you, nextbots ride it with their face images) */
+    #minimap {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      width: 176px;
+      height: 176px;
+      z-index: 24;
+      pointer-events: none;
+      border: 2px solid rgba(168, 156, 138, 0.55);
+      border-radius: 50%;
+      background: rgba(8, 8, 10, 0.55);
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.6);
+      display: none;
+    }
+
+    body.is-mobile #minimap {
+      width: 118px;
+      height: 118px;
+      top: 10px;
+      right: 10px;
+    }
+
     #crosshair::after {
       content: '';
       position: absolute;
@@ -2282,6 +2306,7 @@
 
   <!-- Shotgun Crosshair (visible only while held) -->
   <div id="crosshair"></div>
+  <canvas id="minimap" width="352" height="352"></canvas>
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
   <div class="hud-bottom" id="hud-bottom">
@@ -13680,6 +13705,94 @@ _buildVenatorHangar() {
 
     const shotgunHudEl = document.getElementById('shotgun-hud');
     const crosshairEl = document.getElementById('crosshair');
+
+    // ===== MINIMAP — player-centered top-right radar. You are the green
+    // dot in the middle; the map's collision layout scrolls around you and
+    // each live nextbot rides the map as its face image (red ring), so you
+    // can see where the hunt is without it ever leaving the corner. =====
+    const minimapEl = document.getElementById('minimap');
+    const minimapCtx = minimapEl ? minimapEl.getContext('2d') : null;
+    const MM_VIEW_R = 30; // metres of world shown from center to edge
+    const mmImgCache = new Map();
+    const mmFaceImg = (faceId) => {
+      if (!faceId) return null;
+      if (mmImgCache.has(faceId)) return mmImgCache.get(faceId);
+      const entry = MediaLibrary.find('bots', faceId);
+      if (!entry) return null;
+      const img = new Image();
+      img.src = entry.url;
+      mmImgCache.set(faceId, img);
+      return img;
+    };
+    let mmAcc = 0;
+    const updateMinimap = (dt) => {
+      if (!minimapEl || !minimapCtx) return;
+      const show = !inMainMenu && !isGameOver && !NET.spectating && gamePhase !== 'LOBBY';
+      minimapEl.style.display = show ? 'block' : 'none';
+      if (!show) return;
+      mmAcc += dt;
+      if (mmAcc < 0.05) return; // 20 Hz is plenty for a radar
+      mmAcc = 0;
+      const S = minimapEl.width;
+      const C = S / 2;
+      const scale = C / MM_VIEW_R;
+      const px = controller.position.x;
+      const pz = controller.position.z;
+      const ctx = minimapCtx;
+      ctx.clearRect(0, 0, S, S);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(C, C, C - 2, 0, Math.PI * 2);
+      ctx.clip();
+      // Map layout: collision boxes, scrolled so the player stays centered
+      ctx.fillStyle = 'rgba(196, 182, 158, 0.5)';
+      for (const b of physics.boxes) {
+        const x0 = C + (b.minX - px) * scale;
+        const x1 = C + (b.maxX - px) * scale;
+        const y0 = C + (b.minZ - pz) * scale;
+        const y1 = C + (b.maxZ - pz) * scale;
+        if (x1 < 0 || x0 > S || y1 < 0 || y0 > S) continue;
+        ctx.fillRect(x0, y0, Math.max(1.5, x1 - x0), Math.max(1.5, y1 - y0));
+      }
+      // Nextbots: face image in a red ring (red dot until the image loads)
+      const bots = [chaser, ...secondaryChasers];
+      for (const bot of bots) {
+        if (!bot || bot._dead || !bot.position) continue;
+        const bx = C + (bot.position.x - px) * scale;
+        const by = C + (bot.position.z - pz) * scale;
+        if (bx < -16 || bx > S + 16 || by < -16 || by > S + 16) continue;
+        const r = 15;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.clip();
+        const img = mmFaceImg(bot.faceId);
+        if (img && img.complete && img.naturalWidth > 0) ctx.drawImage(img, bx - r, by - r, r * 2, r * 2);
+        else { ctx.fillStyle = '#dc2626'; ctx.fillRect(bx - r, by - r, r * 2, r * 2); }
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = bot.isGolden ? '#f5c542' : '#dc2626';
+        ctx.stroke();
+      }
+      // You: green dot dead center, with a facing tick
+      const fy = controller.facingYaw || 0;
+      ctx.beginPath();
+      ctx.moveTo(C, C);
+      ctx.lineTo(C + Math.sin(fy) * 15, C + Math.cos(fy) * 15);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.85)';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(C, C, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#22c55e';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#052e12';
+      ctx.stroke();
+      ctx.restore();
+    };
     const goldenImmunityHudEl = document.getElementById('golden-immunity-hud');
     const goldenImmunityTimeEl = document.getElementById('golden-immunity-time');
     let lastGoldenImmunityKey = '';
@@ -17163,6 +17276,7 @@ _buildVenatorHangar() {
         );
         updateDashHud();
         updateShotgunHud();
+        updateMinimap(dt);
         updateGoldenImmunityHud();
         const primaryPathTarget = isHost && chaser._huntTarget ? chaser._huntTarget.pos : controller.position;
         if (!chaser._dead) chaser.updateVisuals(dt, primaryPathTarget, camera.position, botSpawned && !HUNTER.active);
