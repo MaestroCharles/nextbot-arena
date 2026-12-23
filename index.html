@@ -8320,12 +8320,52 @@ _buildVenatorHangar() {
     // =========================================================================
     // 6B. RANDOM POWER-UP SYSTEM (10s SPEED BOOST & 10s SUPER JUMP)
     // =========================================================================
+    // Spawn points are hand-placed per map, and some sit inside obstacle
+    // geometry or under a raised surface — pickups used to spawn buried
+    // inside objects (Brian's report, Dec 23). Clear a raw spawn point
+    // before use: push it horizontally out of any solid whose height
+    // overlaps the pickup's hover band, then re-seat its base on the
+    // ground actually beneath it, so the pickup is always out in the
+    // open and above ground. Deterministic — host and guests compute the
+    // same cleared spot from the same physics, so sync is unaffected.
+    const clearPickupSpawn = (phys, raw, lift) => {
+      const p = raw.clone();
+      if (!phys) return p;
+      const bandLo = () => p.y + lift - 0.55;
+      const bandHi = () => p.y + lift + 0.55;
+      for (let pass = 0; pass < 3; pass++) {
+        let moved = false;
+        for (const b of phys.boxes) {
+          if (b.maxY <= bandLo() || b.minY >= bandHi()) continue;
+          const m = 0.6;
+          if (p.x <= b.minX - m || p.x >= b.maxX + m || p.z <= b.minZ - m || p.z >= b.maxZ + m) continue;
+          const exits = [
+            { d: p.x - (b.minX - m), axis: 'x', to: b.minX - m },
+            { d: (b.maxX + m) - p.x, axis: 'x', to: b.maxX + m },
+            { d: p.z - (b.minZ - m), axis: 'z', to: b.minZ - m },
+            { d: (b.maxZ + m) - p.z, axis: 'z', to: b.maxZ + m },
+          ];
+          exits.sort((a, b2) => a.d - b2.d);
+          if (exits[0].axis === 'x') p.x = exits[0].to; else p.z = exits[0].to;
+          moved = true;
+        }
+        if (!moved) break;
+      }
+      const gy = phys.getGroundHeightBelow(p.x, p.z, p.y + lift + 0.5, 0.3);
+      if (Number.isFinite(gy)) {
+        if (gy + 0.25 > p.y) p.y = gy + 0.25; // surface rose into the hover band: sit on it
+        else if (p.y - gy > 1.2) p.y = gy + 0.25; // base floated high over the floor: settle onto it
+      }
+      return p;
+    };
+
     class PowerUpManager {
-      constructor(scene, particles, audio, spawnPoints) {
+      constructor(scene, particles, audio, spawnPoints, phys) {
         this.scene = scene;
         this.particles = particles;
         this.audio = audio;
         this.spawnPoints = spawnPoints;
+        this.physics = phys || null;
         this.buffHudEl = document.getElementById('buff-hud');
         this._buffUi = this._createBuffDom();
 
@@ -8470,7 +8510,7 @@ _buildVenatorHangar() {
       }
 
       _spawnAt(idx, type) {
-        const pos = this.spawnPoints[idx];
+        const pos = clearPickupSpawn(this.physics, this.spawnPoints[idx], 1.15);
         const group = new THREE.Group();
         group.position.set(pos.x, pos.y + 1.15, pos.z);
 
@@ -8821,8 +8861,9 @@ _buildVenatorHangar() {
       }
 
       _spawnAt(idx) {
-        const pos = this.spawnPoints[idx];
-        if (!pos) return;
+        const raw = this.spawnPoints[idx];
+        if (!raw) return;
+        const pos = clearPickupSpawn(this.physics, raw, 0.55);
         const group = this._buildModel();
         group.position.set(pos.x, pos.y + 0.55, pos.z);
         this.scene.add(group);
@@ -13045,7 +13086,7 @@ _buildVenatorHangar() {
       if (!silent) showBanner(`${minuteMark}:00 — ANOTHER ONE HAS ENTERED`, 2800, true);
       return secBot;
     };
-    const powerUps = new PowerUpManager(scene, particles, chaseAudio, world.powerUpSpawns);
+    const powerUps = new PowerUpManager(scene, particles, chaseAudio, world.powerUpSpawns, physics);
     const buffFx = new BuffEffects(scene);
     const shotgun = new ShotgunSystem(scene, physics, chaseAudio, world.powerUpSpawns, camera);
 
