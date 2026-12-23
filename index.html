@@ -13881,6 +13881,33 @@ _buildVenatorHangar() {
         if (x1 < 0 || x0 > S || y1 < 0 || y0 > S) continue;
         ctx.fillRect(x0, y0, Math.max(1.5, x1 - x0), Math.max(1.5, y1 - y0));
       }
+      // Pickups: power-up orbs as colored dots (cyan = speed, emerald =
+      // jump) and the shotgun spawn as a pulsing amber dot.
+      const drawDot = (wx, wz, r, fill, ring) => {
+        const dx = C + (wx - px) * scale;
+        const dy = C + (wz - pz) * scale;
+        if (dx < -10 || dx > S + 10 || dy < -10 || dy > S + 10) return;
+        ctx.beginPath();
+        ctx.arc(dx, dy, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = ring;
+        ctx.stroke();
+      };
+      if (typeof powerUps !== 'undefined' && powerUps.items) {
+        for (const it of powerUps.items) {
+          if (!it.basePos) continue;
+          drawDot(it.basePos.x, it.basePos.z, 6, it.type === 'speed' ? '#22d3ee' : '#34d399', 'rgba(255,255,255,0.85)');
+        }
+      }
+      if (typeof shotgun !== 'undefined' && shotgun.items) {
+        const pulse = 7 + Math.sin(performance.now() * 0.006) * 1.6;
+        for (const it of shotgun.items) {
+          if (!it.basePos) continue;
+          drawDot(it.basePos.x, it.basePos.z, pulse, '#f59e0b', '#fff7ed');
+        }
+      }
       // Nextbots: face image in a red ring (red dot until the image loads)
       const bots = [chaser, ...secondaryChasers];
       for (const bot of bots) {
