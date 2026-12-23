@@ -3259,24 +3259,43 @@
         if (this._cosKey !== key) {
           this._cosKey = key;
           if (this._capeObj) { this.chest.remove(this._capeObj); this._capeObj = null; }
+          if (this._capeCloth) {
+            this.root.remove(this._capeCloth.mesh);
+            this._capeCloth.mesh.geometry.dispose();
+            this._capeCloth.mesh.material.dispose();
+            this._capeCloth = null;
+          }
           if (this._hatObj) { this.head.remove(this._hatObj); this._hatObj = null; }
           const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, ...opts });
           if (capeId === 'blue' || capeId === 'red' || capeId === 'gold') {
             const color = capeId === 'blue' ? 0x2563eb : capeId === 'red' ? 0xdc2626 : 0xf5c542;
             const g = new THREE.Group();
             g.position.set(0, 0.27, -0.13);
-            const cloth = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.36, 0.66),
-              new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: capeId === 'gold' ? 0.35 : 0.02, side: THREE.DoubleSide })
-            );
-            cloth.position.y = -0.33;
-            cloth.rotation.x = 0.16;
-            g.add(cloth);
             const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), std(0xd4a454, { metalness: 0.6, roughness: 0.3 }));
             clasp.position.set(0, 0.01, 0.03);
             g.add(clasp);
             this.chest.add(g);
             this._capeObj = g;
+            // The cloth itself is a verlet sim in root space (see
+            // _updateCapeCloth): it drapes, flows behind the runner, and
+            // collides with the torso, so it rests ON the shirt instead
+            // of clipping through it like the old rigid plane did.
+            const COLS = 6, ROWS = 7;
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COLS * ROWS * 3), 3));
+            const idx = [];
+            for (let r = 0; r < ROWS - 1; r++) for (let c = 0; c < COLS - 1; c++) {
+              const a = r * COLS + c, b = a + 1, d = a + COLS, e = d + 1;
+              idx.push(a, d, b, b, d, e);
+            }
+            geo.setIndex(idx);
+            const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: capeId === 'gold' ? 0.35 : 0.02, side: THREE.DoubleSide }));
+            mesh.frustumCulled = false;
+            mesh.castShadow = true;
+            this.root.add(mesh);
+            const pts = [];
+            for (let i = 0; i < COLS * ROWS; i++) pts.push({ p: new THREE.Vector3(), q: new THREE.Vector3() });
+            this._capeCloth = { mesh, pts, cols: COLS, rows: ROWS, init: false };
           } else if (capeId === 'wings') {
             const g = new THREE.Group();
             g.position.set(0, 0.24, -0.12);
@@ -3345,7 +3364,7 @@
         else if (shirtTex) this.setShirt(shirtTex, cos.shirt);
       }
 
-      update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel, dancing, holdingShotgun }) {
+      update(dt, { horizSpeed, vertSpeed, grounded, sprinting, angularVel, dancing, holdingShotgun, velLocal = null }) {
         let footstepTriggered = false;
         this.idleTime += dt;
         if (dancing) this.danceTime += dt;
@@ -3507,7 +3526,110 @@
           if (Math.abs(this.head.rotation.z) < 0.002) this.head.rotation.z = 0;
         }
 
+        if (this._capeCloth) this._updateCapeCloth(Math.min(dt, 1 / 30), velLocal);
         return footstepTriggered;
+      }
+
+      // Verlet cape cloth, simulated in ROOT space (root only translates
+      // and yaws, so gravity stays honest). The top row is pinned to the
+      // shoulders; every other particle hangs, swings, and streams behind
+      // the runner, and all of them collide with a torso ellipsoid sized
+      // to the body PLUS the wrapped shirt — the cape drapes over the
+      // shirt instead of slicing through it.
+      _updateCapeCloth(dt, velLocal) {
+        const cloth = this._capeCloth;
+        if (!cloth || dt <= 0) return;
+        const { pts, cols, rows, mesh } = cloth;
+        // Chest transform in root space: pelvis x spine x chest locals.
+        this.pelvis.updateMatrix();
+        this.spine.updateMatrix();
+        this.chest.updateMatrix();
+        const m = new THREE.Matrix4()
+          .multiplyMatrices(this.pelvis.matrix, this.spine.matrix)
+          .multiply(this.chest.matrix);
+        const anchor = new THREE.Vector3();
+        const pinAt = (c) => {
+          anchor.set(-0.15 + (0.30 * c) / (cols - 1), 0.27, -0.145).applyMatrix4(m);
+          return anchor;
+        };
+        if (!cloth.init) {
+          cloth.init = true;
+          const down = new THREE.Vector3(0, -1, 0).transformDirection(m);
+          const back = new THREE.Vector3(0, 0, -1).transformDirection(m);
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+            const pt = pts[r * cols + c];
+            pt.p.copy(pinAt(c))
+              .addScaledVector(down, r * 0.113)
+              .addScaledVector(back, 0.03 + r * 0.016);
+            pt.q.copy(pt.p);
+          }
+        }
+        const vx = velLocal ? velLocal.x : 0;
+        const vy = velLocal ? velLocal.y : 0;
+        const vz = velLocal ? velLocal.z : 0;
+        const t = this.idleTime || 0;
+        // Integrate (top row stays pinned to the shoulders)
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const pt = pts[r * cols + c];
+          if (r === 0) { pt.p.copy(pinAt(c)); pt.q.copy(pt.p); continue; }
+          const nx = (pt.p.x - pt.q.x) * 0.96;
+          const ny = (pt.p.y - pt.q.y) * 0.96;
+          const nz = (pt.p.z - pt.q.z) * 0.96;
+          pt.q.copy(pt.p);
+          // Gravity, plus flow: motion drags the cloth the opposite way,
+          // falling lifts it, and a whisper of flutter keeps it alive.
+          const flutter = Math.sin(t * 7 + r * 1.3 + c * 0.9) * 0.35 * (r / rows);
+          pt.p.x += nx + (-vx * 1.35 + flutter * 0.4) * dt * dt;
+          pt.p.y += ny + (-6.5 + Math.max(0, -vy) * 1.1) * dt * dt;
+          pt.p.z += nz + (-vz * 1.35 + flutter) * dt * dt;
+        }
+        // Torso collision: ellipsoid at the chest, in root space.
+        const center = new THREE.Vector3(0, 0.02, 0).applyMatrix4(m);
+        const RAD = { x: 0.215, y: 0.37, z: 0.175 };
+        const collide = (pt) => {
+          const dx = (pt.p.x - center.x) / RAD.x;
+          const dy = (pt.p.y - center.y) / RAD.y;
+          const dz = (pt.p.z - center.z) / RAD.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < 1 && d2 > 1e-6) {
+            const s = 1 / Math.sqrt(d2);
+            pt.p.set(
+              center.x + dx * RAD.x * s,
+              center.y + dy * RAD.y * s,
+              center.z + dz * RAD.z * s
+            );
+          }
+        };
+        // Distance constraints (shoulders pinned), then collide again so
+        // nothing the solver dragged inward stays inside the shirt.
+        const restX = 0.30 / (cols - 1);
+        const restY = 0.68 / (rows - 1);
+        const solve = (a, b, rest, aPinned, bPinned) => {
+          const dx = b.p.x - a.p.x, dy = b.p.y - a.p.y, dz = b.p.z - a.p.z;
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+          const diff = (d - rest) / d;
+          if (!aPinned && !bPinned) {
+            a.p.x += dx * diff * 0.5; a.p.y += dy * diff * 0.5; a.p.z += dz * diff * 0.5;
+            b.p.x -= dx * diff * 0.5; b.p.y -= dy * diff * 0.5; b.p.z -= dz * diff * 0.5;
+          } else if (aPinned && !bPinned) {
+            b.p.x -= dx * diff; b.p.y -= dy * diff; b.p.z -= dz * diff;
+          } else if (!aPinned && bPinned) {
+            a.p.x += dx * diff; a.p.y += dy * diff; a.p.z += dz * diff;
+          }
+        };
+        for (let iter = 0; iter < 2; iter++) {
+          for (let c = 0; c < cols; c++) { const pt = pts[c]; pt.p.copy(pinAt(c)); pt.q.copy(pt.p); }
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+            const a = pts[r * cols + c];
+            if (c < cols - 1) solve(a, pts[r * cols + c + 1], restX, r === 0, r === 0);
+            if (r < rows - 1) solve(a, pts[(r + 1) * cols + c], restY, r === 0, false);
+          }
+          for (let r = 1; r < rows; r++) for (let c = 0; c < cols; c++) collide(pts[r * cols + c]);
+        }
+        const attr = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < pts.length; i++) attr.setXYZ(i, pts[i].p.x, pts[i].p.y, pts[i].p.z);
+        attr.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
       }
     }
 
@@ -9489,6 +9611,11 @@ _buildVenatorHangar() {
           angularVel,
           dancing: Boolean(this.keys.KeyE) || Boolean(this.mobileInput.dancing),
           holdingShotgun: Boolean(this.holdingShotgun),
+          velLocal: {
+            x: this.velocity.x * Math.cos(this.facingYaw) - this.velocity.z * Math.sin(this.facingYaw),
+            y: this.velocity.y,
+            z: this.velocity.x * Math.sin(this.facingYaw) + this.velocity.z * Math.cos(this.facingYaw),
+          },
         });
         if (footstep && horizSpeed > 3.2) {
           this.particles.spawn(
@@ -15442,6 +15569,11 @@ _buildVenatorHangar() {
           angularVel: step / Math.max(dt, 0.001),
           dancing: this.dancing,
           holdingShotgun: this.holdingShotgun,
+          velLocal: {
+            x: this.vel.x * Math.cos(this.yaw) - this.vel.z * Math.sin(this.yaw),
+            y: this.vel.y,
+            z: this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw),
+          },
         });
         this.sprite.position.set(this.pos.x, this.pos.y + 2.25, this.pos.z);
         if (this.hunterSprite && this.hunterSprite.visible) this.hunterSprite.position.set(this.pos.x, this.pos.y + 1.02, this.pos.z);
