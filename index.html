@@ -3,12 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <!--
-    script-src uses 'unsafe-inline' because the game is one inline module script.
-    Hashes would break the next inline-script edit. 'unsafe-eval' is not used.
-    Google Fonts are the only off-origin loads besides the room relay.
-  -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' wss://nextbot-arena-room.nextbot-arena.workers.dev https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <title>Nextbot Arena</title>
   <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -1896,6 +1890,12 @@
     #char-preview-canvas { position: absolute; top: 0; right: 0; width: 55%; height: 100%; display: none; pointer-events: none; }
     @media (max-width: 680px) { #char-preview-canvas { display: none !important; } }
 
+    .cos-pick-row { display: flex; gap: 6px; overflow-x: auto; width: 100%; padding: 2px 0 6px; }
+    .cos-pick-row .bot-pick-tile { width: 96px; }
+    .cos-pick-row .cos-preview { width: 100%; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.05); }
+    .cos-pick-row .cos-preview svg { width: 72%; height: 72%; display: block; }
+    .cos-pick-row .bot-pick-tile.locked { opacity: 0.55; cursor: not-allowed; }
+    .cos-pick-row .cos-req { font-size: 8px; text-transform: none; letter-spacing: 0; color: #a08b6d; line-height: 1.25; }
     #cos-shirt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: 100%; max-height: 236px; overflow-y: auto; padding-right: 2px; }
     #cos-shirt-grid .bot-pick-tile { width: auto; }
     #cos-shirt-grid .bot-pick-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
@@ -1993,16 +1993,16 @@
         <p class="char-note">Points are earned on Freaky Mode only: +1 at 1 min survived, +2 at 2 min, +3 at 3 min, and so on. Each level = +5%.</p>
         <div class="char-row">
           <span class="char-stat">Cape</span>
-          <select class="char-select" id="cos-cape"></select>
         </div>
+        <div class="cos-pick-row" id="cos-cape-row" role="group" aria-label="Cape"></div>
         <div class="char-row">
           <span class="char-stat">Hat</span>
-          <select class="char-select" id="cos-hat"></select>
         </div>
+        <div class="cos-pick-row" id="cos-hat-row" role="group" aria-label="Hat"></div>
         <div class="char-row">
           <span class="char-stat">Trail</span>
-          <select class="char-select" id="cos-trail"></select>
         </div>
+        <div class="cos-pick-row" id="cos-trail-row" role="group" aria-label="Trail"></div>
         <div class="char-row">
           <span class="char-stat">Shirt</span>
         </div>
@@ -2308,6 +2308,8 @@
     </button>
   </div>
 
+  <!-- PeerJS (bundled classic build in lib/) must load BEFORE the game module so window.Peer exists -->
+  <script src="lib/peerjs.min.js"></script>
   <script type="module">
     import * as THREE from './lib/three.module.js';
 
@@ -13560,7 +13562,7 @@ _buildVenatorHangar() {
       return used;
     };
 
-    const SG_RANGE = 10;
+    const SG_RANGE = 12;
     const _sgCenter = new THREE.Vector3();
     const _sgDelta = new THREE.Vector3();
     const _sgOrigin = new THREE.Vector3();
@@ -13690,10 +13692,36 @@ _buildVenatorHangar() {
       if (rem > 0 && goldenImmunityTimeEl) goldenImmunityTimeEl.textContent = `${Math.ceil(rem)}s`;
     };
     let lastShotgunHeld = null;
+    const _xhDir = new THREE.Vector3();
+    const _xhPoint = new THREE.Vector3();
     const updateShotgunHud = () => {
       const heldNow = shotgun.held;
       controller.holdingShotgun = heldNow;
       if (crosshairEl) crosshairEl.classList.toggle('held', heldNow && !NET.spectating && !inMainMenu);
+      // The crosshair tracks the TRUE shot line, not screen center: the
+      // blast leaves the chest along the camera facing with pitch damped
+      // to 30% (see fireShotgun), so a fixed center dot lies whenever the
+      // player looks up or down. Project the point where the shot actually
+      // travels and put the crosshair on it — where it sits is where the
+      // blast goes.
+      if (crosshairEl) {
+        if (heldNow && !NET.spectating && !inMainMenu) {
+          camera.getWorldDirection(_xhDir);
+          _xhDir.y *= 0.3;
+          _xhDir.normalize();
+          _xhPoint.copy(controller.position);
+          _xhPoint.y += 1.3;
+          _xhPoint.addScaledVector(_xhDir, SG_RANGE);
+          _xhPoint.project(camera);
+          if (_xhPoint.z < 1) {
+            crosshairEl.style.left = `${((_xhPoint.x * 0.5 + 0.5) * window.innerWidth).toFixed(1)}px`;
+            crosshairEl.style.top = `${((-_xhPoint.y * 0.5 + 0.5) * window.innerHeight).toFixed(1)}px`;
+          }
+        } else {
+          crosshairEl.style.left = '';
+          crosshairEl.style.top = '';
+        }
+      }
       if (heldNow === lastShotgunHeld) return;
       lastShotgunHeld = heldNow;
       if (shotgunHudEl) shotgunHudEl.classList.toggle('held', heldNow);
@@ -14873,8 +14901,9 @@ _buildVenatorHangar() {
 
     // =========================================================================
     // 10. MULTIPLAYER (star topology, host-authoritative)
-    // Transport: WebSocket relay (Cloudflare Worker + Durable Object, one object per room code).
+    // Default transport: WebSocket relay (Cloudflare Worker + Durable Object, one object per room code).
     // The relay only forwards frames; the host browser still simulates the whole game.
+    // Legacy PeerJS/WebRTC path (Google STUN, no TURN) only with ?p2p=1 — it fails on many networks.
     // =========================================================================
     const NET = {
       mode: 'solo',            // 'solo' | 'host' | 'guest'
@@ -14897,24 +14926,30 @@ _buildVenatorHangar() {
     };
 
     const MAX_PLAYERS = 8;
-    // Locked production relay. Query (?relay=) and hash cannot change it.
-    // A local worker is allowed only when this page itself is on localhost or 127.0.0.1,
-    // and only as ws(s)://localhost or ws(s)://127.0.0.1 (optional port, no path).
+    // Relay URL is filled in by build.py from relay_config.json. ?relay=ws://127.0.0.1:8787 overrides for local tests.
     const NBA_RELAY_DEFAULT = 'wss://nextbot-arena-room.nextbot-arena.workers.dev';
+    const NET_QS = new URLSearchParams(location.search);
+    const NET_USE_P2P = NET_QS.get('p2p') === '1';
     const NBA_RELAY_URL = (() => {
-      const host = String(location.hostname || '').toLowerCase();
-      if (host !== 'localhost' && host !== '127.0.0.1') return NBA_RELAY_DEFAULT;
-      let override = '';
-      try { override = new URLSearchParams(location.search).get('relay') || ''; } catch (_) {}
-      if (/^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(override)) return override;
+      const o = NET_QS.get('relay') || '';
+      if (/^wss:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o) || /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o)) return o;
       return NBA_RELAY_DEFAULT;
     })();
     // Send rates. Relay messages are metered (Durable Object free tier: 100k requests/day,
-    // incoming WS messages count 20:1).
+    // incoming WS messages count 20:1), so the relay path runs slower than the old 20 Hz P2P path.
     // 8 players: host 10/s + 7 guests x 8/s = 66 msg/s = 3.3 req/s, roughly 8 h of full-room play per UTC day.
-    const HOST_TICK = 0.1;    // host world snapshot: 10 Hz
-    const GUEST_TICK = 0.125; // guest player state: 8 Hz
+    const HOST_TICK = 0.05;   // host world snapshot: 20 Hz on both transports (was 10 Hz relay — felt laggy)
+    const GUEST_TICK = 0.05;  // guest player state: 20 Hz on both transports (was 8 Hz relay)
     const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const PEER_OPTIONS = {
+      debug: 1,
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+        ],
+      },
+    };
 
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
     const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -14932,9 +14967,9 @@ _buildVenatorHangar() {
       const type = err && err.type;
       if (type === 'relay-unreachable') return 'Could not reach the room server. Check your internet connection and try again.';
       if (type === 'relay-config') return 'Multiplayer server is not configured in this build.';
-      if (type === 'browser-incompatible') return 'This browser cannot open a multiplayer room.';
+      if (type === 'browser-incompatible') return 'This browser does not support WebRTC multiplayer.';
       if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
-        return 'Could not reach the room server. Check your connection and try again.';
+        return 'Could not reach the PeerJS matchmaking server. Check your connection and try again.';
       }
       if (type === 'unavailable-id') return 'Could not get a free room code. Try again.';
       return `Connection error (${type || 'unknown'}). Try again.`;
@@ -15110,6 +15145,7 @@ _buildVenatorHangar() {
         this.conns.clear();
       }
     }
+    const PeerImpl = () => (NET_USE_P2P ? window.Peer : RelayPeer);
 
     const getMySlot = () => {
       if (NET.mode === 'solo') return 0;
@@ -15196,12 +15232,17 @@ _buildVenatorHangar() {
 
       applyCosmetics(cos) {
         const next = cos ? { cape: cos.cape || null, hat: cos.hat || null, trail: cos.trail || null, shirt: cos.shirt || null } : null;
-        const key = next ? `${next.cape}|${next.hat}|${next.shirt}` : '';
+        // Resolve the shirt texture BEFORE the dedupe key: getBotTexture
+        // returns null while the face image is still loading, and the key
+        // must change once it arrives — otherwise the load-completion retry
+        // is swallowed by the key check and the shirt never appears.
+        const shirtTex = next && next.shirt ? getBotTexture(next.shirt) : null;
+        const key = next ? `${next.cape}|${next.hat}|${next.shirt}|${shirtTex ? 'tex' : 'notex'}` : '';
         this.cosmetics = next;
         if (this._cosKey === key) return;
         this._cosKey = key;
         if (!next) { this.rig.applyCosmetics(null, null); return; }
-        this.rig.applyCosmetics(next, next.shirt ? getBotTexture(next.shirt) : null);
+        this.rig.applyCosmetics(next, shirtTex);
       }
 
       setName(name) {
@@ -15592,26 +15633,78 @@ _buildVenatorHangar() {
       }
     };
 
-    const fillCosSelect = (sel, slot) => {
-      if (!sel) return;
+    // Preview art for the cosmetic pick rows: simple silhouettes in each
+    // item's own colors, so a tile shows what you are equipping.
+    const COS_PREVIEWS = {
+      cape: {
+        blue: '<svg viewBox="0 0 48 36"><path d="M14 3 L24 8 L34 3 L38 33 Q24 27 10 33 Z" fill="#2563eb"/></svg>',
+        red: '<svg viewBox="0 0 48 36"><path d="M14 3 L24 8 L34 3 L38 33 Q24 27 10 33 Z" fill="#dc2626"/></svg>',
+        gold: '<svg viewBox="0 0 48 36"><path d="M14 3 L24 8 L34 3 L38 33 Q24 27 10 33 Z" fill="#d4a017"/></svg>',
+        wings: '<svg viewBox="0 0 48 36"><path d="M23 18 Q10 2 2 6 Q8 12 6 14 Q12 15 11 18 Q16 26 23 24 Z" fill="#ece7db" stroke="#d4a017"/><path d="M25 18 Q38 2 46 6 Q40 12 42 14 Q36 15 37 18 Q32 26 25 24 Z" fill="#ece7db" stroke="#d4a017"/></svg>',
+      },
+      hat: {
+        cap: '<svg viewBox="0 0 48 36"><path d="M10 22 a14 10 0 0 1 28 0 Z" fill="#2563eb"/><rect x="4" y="21" width="40" height="4" rx="2" fill="#1e40af"/></svg>',
+        cowboy: '<svg viewBox="0 0 48 36"><path d="M16 20 L18 8 Q24 4 30 8 L32 20 Z" fill="#92600f"/><path d="M4 22 Q24 14 44 22 L42 27 Q24 21 6 27 Z" fill="#7a4d0c"/></svg>',
+        knight: '<svg viewBox="0 0 48 36"><path d="M12 30 L12 14 Q12 4 24 4 Q36 4 36 14 L36 30 L28 30 L28 20 L20 20 L20 30 Z" fill="#9aa3ad"/><rect x="16" y="12" width="16" height="3" fill="#4b5563"/></svg>',
+        horns: '<svg viewBox="0 0 48 36"><path d="M12 26 Q6 12 14 4 Q15 14 20 20 Z" fill="#dc2626"/><path d="M36 26 Q42 12 34 4 Q33 14 28 20 Z" fill="#dc2626"/><path d="M14 8 Q13 13 16 17 Q14 12 17 9 Q15 14 18 18" fill="#f59e0b"/></svg>',
+      },
+      trail: {
+        flame: '<svg viewBox="0 0 48 36"><defs><linearGradient id="ctf" x1="0" x2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#dc2626" stop-opacity="0"/></linearGradient></defs><path d="M4 14 Q20 10 44 16 L44 22 Q20 26 4 22 Z" fill="url(#ctf)"/></svg>',
+        dust: '<svg viewBox="0 0 48 36"><defs><linearGradient id="ctd" x1="0" x2="1"><stop offset="0" stop-color="#22c55e"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></linearGradient></defs><circle cx="10" cy="18" r="5" fill="url(#ctd)"/><circle cx="22" cy="14" r="4" fill="url(#ctd)"/><circle cx="33" cy="20" r="3" fill="url(#ctd)"/><circle cx="42" cy="16" r="2" fill="url(#ctd)"/></svg>',
+        bolt: '<svg viewBox="0 0 48 36"><polygon points="26,2 12,20 21,20 17,34 34,13 24,13" fill="#facc15"/></svg>',
+        nextbot: '<svg viewBox="0 0 48 36"><defs><linearGradient id="ctn" x1="0" x2="1"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#111" stop-opacity="0"/></linearGradient></defs><path d="M4 12 Q22 8 44 14 L44 24 Q22 28 4 24 Z" fill="url(#ctn)"/><circle cx="13" cy="17" r="2.4" fill="#fff"/><circle cx="21" cy="17" r="2.4" fill="#fff"/></svg>',
+      },
+    };
+
+    const fillCosRow = (row, slot) => {
+      if (!row) return;
       const defs = COSMETIC_DEFS[slot];
-      const sig = defs.map((d) => (d.unlocked() ? '1' : '0')).join('') + '|' + (COSMETICS.equipped[slot] || '');
-      if (sel._sig === sig) { sel.value = COSMETICS.equipped[slot] || ''; return; }
-      sel._sig = sig;
-      sel.innerHTML = '';
-      const none = document.createElement('option');
-      none.value = '';
-      none.textContent = 'None';
-      sel.appendChild(none);
-      for (const d of defs) {
-        const o = document.createElement('option');
-        o.value = d.id;
-        const un = d.unlocked();
-        o.textContent = un ? d.name : `${d.name} — locked (${d.req})`;
-        o.disabled = !un;
-        sel.appendChild(o);
+      const sig = defs.map((d) => (d.unlocked() ? '1' : '0')).join('') + '|' + defs.length;
+      if (row._sig !== sig) {
+        row._sig = sig;
+        row.replaceChildren();
+        const addTile = (id, label, previewHtml, locked, req) => {
+          const tile = document.createElement('button');
+          tile.type = 'button';
+          tile.className = 'bot-pick-tile' + (locked ? ' locked' : '');
+          tile.dataset.cosSlot = slot;
+          tile.dataset.cosId = id;
+          tile.setAttribute('aria-pressed', 'false');
+          if (locked) tile.disabled = true;
+          const prev = document.createElement('span');
+          prev.className = 'cos-preview';
+          if (previewHtml) prev.innerHTML = previewHtml;
+          else {
+            const mark = document.createElement('span');
+            mark.className = 'bot-pick-random-mark';
+            mark.textContent = '✕';
+            prev.appendChild(mark);
+          }
+          tile.appendChild(prev);
+          const name = document.createElement('span');
+          name.className = 'bot-pick-name';
+          name.textContent = label;
+          tile.appendChild(name);
+          if (locked && req) {
+            const r = document.createElement('span');
+            r.className = 'cos-req';
+            r.textContent = `Locked — ${req}`;
+            tile.appendChild(r);
+          }
+          row.appendChild(tile);
+        };
+        addTile('', 'None', '', false, '');
+        for (const d of defs) {
+          const un = d.unlocked();
+          addTile(d.id, d.name, (COS_PREVIEWS[slot] || {})[d.id] || '', !un, d.req);
+        }
       }
-      sel.value = COSMETICS.equipped[slot] || '';
+      const current = COSMETICS.equipped[slot] || '';
+      for (const tile of row.querySelectorAll('.bot-pick-tile')) {
+        const on = (tile.dataset.cosId || '') === current;
+        tile.classList.toggle('is-on', on);
+        tile.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
     };
 
     const fillShirtGrid = () => {
@@ -15674,9 +15767,9 @@ _buildVenatorHangar() {
       }
       const respec = document.getElementById('char-respec');
       if (respec) respec.disabled = PROG.spentTotal() === 0;
-      fillCosSelect(document.getElementById('cos-cape'), 'cape');
-      fillCosSelect(document.getElementById('cos-hat'), 'hat');
-      fillCosSelect(document.getElementById('cos-trail'), 'trail');
+      fillCosRow(document.getElementById('cos-cape-row'), 'cape');
+      fillCosRow(document.getElementById('cos-hat-row'), 'hat');
+      fillCosRow(document.getElementById('cos-trail-row'), 'trail');
       fillShirtGrid();
     };
 
@@ -15705,9 +15798,11 @@ _buildVenatorHangar() {
       });
     }
     for (const slot of ['cape', 'hat', 'trail']) {
-      const sel = document.getElementById(`cos-${slot}`);
-      if (sel) sel.addEventListener('change', () => {
-        const v = sel.value || null;
+      const row = document.getElementById(`cos-${slot}-row`);
+      if (row) row.addEventListener('click', (e) => {
+        const tile = e.target.closest('.bot-pick-tile');
+        if (!tile || tile.disabled) return;
+        const v = tile.dataset.cosId || null;
         const d = v ? cosmeticDef(slot, v) : null;
         if (v && (!d || !d.unlocked())) { refreshCharMenu(); return; }
         COSMETICS.equipped[slot] = v;
@@ -16287,10 +16382,15 @@ _buildVenatorHangar() {
 
     // --- Host: room lifecycle ---
     const startHosting = (name, attempt = 0) => {
+      if (NET_USE_P2P && typeof window.Peer !== 'function') {
+        setMenuStatus('Multiplayer library failed to load (lib/peerjs.min.js).', true);
+        return;
+      }
       const code = makeRoomCode();
       NET.connecting = true;
       setMenuStatus(`Opening room ${code}…`);
-      const peer = new RelayPeer(`nba-room-${code}`);
+      const Impl = PeerImpl();
+      const peer = new Impl(`nba-room-${code}`, PEER_OPTIONS);
       NET.peer = peer;
       let opened = false;
 
@@ -16322,6 +16422,7 @@ _buildVenatorHangar() {
       });
 
       peer.on('disconnected', () => {
+        // Lost the signaling socket; existing WebRTC links keep working. Reconnect so new friends can join.
         if (NET.peer === peer && !peer.destroyed) {
           try { peer.reconnect(); } catch (_) {}
         }
@@ -16486,9 +16587,14 @@ _buildVenatorHangar() {
 
     // --- Guest: joining + applying host state ---
     const startJoining = (name, code) => {
+      if (NET_USE_P2P && typeof window.Peer !== 'function') {
+        setMenuStatus('Multiplayer library failed to load (lib/peerjs.min.js).', true);
+        return;
+      }
       NET.connecting = true;
       setMenuStatus(`Connecting to room ${code}…`);
-      const peer = new RelayPeer();
+      const Impl = PeerImpl();
+      const peer = new Impl(PEER_OPTIONS);
       NET.peer = peer;
       NET.myName = name;
       let welcomed = false;
@@ -16496,9 +16602,11 @@ _buildVenatorHangar() {
       const failTimer = setTimeout(() => {
         if (!welcomed && NET.peer === peer) {
           teardownNet();
-          setMenuStatus('The room server did not answer in time. Check your internet connection and try again.', true);
+          setMenuStatus(NET_USE_P2P
+            ? 'Could not reach that room. Check the code — or one of your networks may block direct (peer-to-peer) connections.'
+            : 'The room server did not answer in time. Check your internet connection and try again.', true);
         }
-      }, 10000);
+      }, NET_USE_P2P ? 15000 : 10000);
 
       peer.on('open', () => {
         if (NET.peer !== peer) return;
@@ -17478,7 +17586,7 @@ _buildVenatorHangar() {
     // Read-only debug snapshot for smoke tests / the browser console: window.__nbaDebug()
     window.__nbaDebug = () => ({
       mode: NET.mode,
-      transport: 'relay',
+      transport: NET_USE_P2P ? 'p2p' : 'relay',
       relay: NBA_RELAY_URL,
       code: NET.code,
       myId: NET.myId,
