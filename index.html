@@ -3004,10 +3004,9 @@
         chestMesh.position.y = 0.13;
         this.chest.add(chestMesh);
 
-        const strap = castRec(new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.34, 0.27), leatherMat));
-        strap.position.set(0, 0.12, 0.005);
-        strap.rotation.z = 0.54;
-        this.chest.add(strap);
+        // (The old diagonal leather strap box across the chest was removed
+        // Dec 23 at Brian's call — it read as a weird brown rectangle,
+        // especially once the fitted tee covered the tunic.)
 
         // Clean raised collar with gold trim (NO scarf)
         const collar = castRec(new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.108, 0.055, 16, 1, true), collarMat));
