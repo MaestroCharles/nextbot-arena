@@ -201,6 +201,11 @@
       "file": "nextbot_murloc.webp"
     },
     {
+      "id": "nextbot_one_little_pigeon.png",
+      "name": "One Little Pigeon",
+      "file": "nextbot_one_little_pigeon.png"
+    },
+    {
       "id": "nextbot_patrick_bateman.webp",
       "name": "Nextbot Patrick Bateman",
       "file": "nextbot_patrick_bateman.webp"
@@ -561,6 +566,11 @@
       "id": "nextbot_murloc.mp3",
       "name": "Nextbot Murloc",
       "file": "nextbot_murloc.mp3"
+    },
+    {
+      "id": "nextbot_one_little_pigeon.mp3",
+      "name": "One Little Pigeon",
+      "file": "nextbot_one_little_pigeon.mp3"
     },
     {
       "id": "nextbot_patrick_bateman.mp3",
