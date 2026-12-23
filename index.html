@@ -146,6 +146,120 @@
       letter-spacing: 0.08em;
     }
 
+    /* Always-on round clock + score (under the best-time bar) */
+    #round-clock {
+      position: fixed;
+      top: 50px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 26;
+      pointer-events: none;
+      padding: 4px 14px;
+      border-radius: 1px;
+      background: rgba(7, 7, 9, 0.66);
+      border-bottom: 1px solid rgba(168, 156, 138, 0.22);
+      font-family: var(--font-body);
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--text-ash);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      display: none;
+    }
+
+    #round-clock .clock-val {
+      color: var(--text-bone);
+      font-size: 15px;
+      margin-left: 7px;
+    }
+
+    #round-clock .score-val {
+      color: #c29b59;
+      margin-left: 7px;
+    }
+
+    /* Floating points popup (close calls, taunts, kills) */
+    #score-pop {
+      position: fixed;
+      top: 34%;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 27;
+      pointer-events: none;
+      font-family: var(--font-title);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: #f5c542;
+      text-shadow: 0 0 14px rgba(245, 197, 66, 0.45), 0 2px 6px rgba(0, 0, 0, 0.9);
+      opacity: 0;
+      white-space: nowrap;
+    }
+
+    #score-pop.pop {
+      animation: score-pop-rise 1.15s ease-out forwards;
+    }
+
+    @keyframes score-pop-rise {
+      0% { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.92); }
+      14% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.04); }
+      30% { transform: translateX(-50%) translateY(-4px) scale(1); }
+      75% { opacity: 1; }
+      100% { opacity: 0; transform: translateX(-50%) translateY(-26px) scale(0.98); }
+    }
+
+    /* Per-map personal bests board (map screen) */
+    .map-best-board {
+      margin-top: 14px;
+      text-align: left;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--text-ash);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .map-best-board .mbb-title {
+      font-family: var(--font-title);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-bone);
+      margin-bottom: 6px;
+      font-size: 11px;
+    }
+
+    .map-best-board .mbb-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 3px 2px;
+      border-bottom: 1px solid rgba(168, 156, 138, 0.10);
+    }
+
+    .map-best-board .mbb-val { color: #c29b59; white-space: nowrap; }
+
+    /* Bestiary tiles: unseen bots are silhouettes, caught-by gets a red ring */
+    .bot-pick-tile.bestiary-unseen img {
+      filter: brightness(0) contrast(1.2);
+      opacity: 0.4;
+    }
+
+    .bot-pick-tile.bestiary-caught {
+      box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.85), 0 0 12px rgba(185, 28, 28, 0.35);
+    }
+
+    .bestiary-count {
+      text-align: center;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-ash);
+      margin-bottom: 10px;
+    }
+
+    .bestiary-count strong { color: #c29b59; }
+
     /* Active Power-Up Buff HUD (gritty survival status strips) */
     #buff-hud {
       position: fixed;
@@ -1619,6 +1733,28 @@
       background: rgba(110, 18, 20, 0.72);
     }
 
+    #mobile-taunt-btn {
+      position: fixed;
+      right: max(24px, env(safe-area-inset-right));
+      bottom: calc(max(30px, env(safe-area-inset-bottom)) + 142px);
+      width: 74px;
+      height: 40px;
+      border-radius: 2px;
+      background: rgba(8, 8, 10, 0.68);
+      border: 1px solid rgba(245, 197, 66, 0.4);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+      color: #f5c542;
+      font-family: var(--font-body);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: auto;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     @media (max-width: 520px) {
       #top-best-time {
         left: 14px;
@@ -1964,6 +2100,10 @@
           <span>Map</span>
           <span class="brainrot-state" id="map-btn-state">Random</span>
         </button>
+        <button class="btn-menu-secondary btn-brainrot" id="btn-bestiary" type="button">
+          <span>Bestiary</span>
+          <span class="brainrot-state" id="bestiary-btn-state">0/73</span>
+        </button>
         <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
           <span>Supreme Brainrot Mode</span>
           <span class="brainrot-state" id="brainrot-state">Off</span>
@@ -2050,7 +2190,14 @@
       <button class="map-btn" type="button" data-map="venator" aria-pressed="false">Venator Hangar</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
+        <div class="map-best-board" id="map-best-board"></div>
         <button class="btn-menu-secondary" id="btn-map-back" type="button">Back</button>
+      </div>
+      <div class="menu-actions menu-bot-screen" id="menu-bestiary-screen" hidden>
+        <div class="menu-net-title">Bestiary</div>
+        <p class="bestiary-count" id="bestiary-count">Encountered <strong>0</strong> of 73</p>
+        <div class="bot-pick-grid" id="bestiary-grid" role="group" aria-label="Bestiary"></div>
+        <button class="btn-menu-secondary" id="btn-bestiary-back" type="button">Back</button>
       </div>
           <div class="menu-actions menu-dev-screen" id="tuning-drawer" hidden>
         <div class="drawer-header">
@@ -2276,6 +2423,35 @@
           <strong id="game-over-points">0</strong>
         </div>
       </div>
+      <div class="game-over-stats">
+        <div class="game-over-stat">
+          Score
+          <strong class="gold" id="game-over-score">0</strong>
+        </div>
+        <div class="game-over-stat">
+          Close Calls
+          <strong id="game-over-closecalls">0</strong>
+        </div>
+        <div class="game-over-stat">
+          Pickups
+          <strong id="game-over-pickups">0</strong>
+        </div>
+      </div>
+      <div class="game-over-stats">
+        <div class="game-over-stat">
+          Taunts
+          <strong id="game-over-taunts">0</strong>
+        </div>
+        <div class="game-over-stat">
+          Bots Down
+          <strong id="game-over-kills">0</strong>
+        </div>
+        <div class="game-over-stat">
+          Distance Run
+          <strong id="game-over-distance">0m</strong>
+        </div>
+      </div>
+      <p class="bestiary-count" id="game-over-mapbest" hidden></p>
       <button class="btn-try-again" id="btn-try-again" type="button">Try Again</button>
       <button class="btn-try-again btn-gameover-menu" id="btn-gameover-menu" type="button">Return to Main Menu</button>
     </div>
@@ -2307,10 +2483,12 @@
   <!-- Shotgun Crosshair (visible only while held) -->
   <div id="crosshair"></div>
   <canvas id="minimap" width="352" height="352"></canvas>
+  <div id="round-clock">Time<span class="clock-val" id="round-clock-val">0:00</span> · Score<span class="score-val" id="round-score-val">0</span></div>
+  <div id="score-pop"></div>
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
   <div class="hud-bottom" id="hud-bottom">
-    WASD Move &bull; Shift Sprint &bull; Space Jump &bull; Q Evade Dash &bull; Hold E Dance &bull; Click/Drag Look &bull; Scroll Zoom &bull; B Toggle Bot (solo) &bull; R Respawn Bot (solo) &bull; Space Next Spectate &bull; C Controls
+    WASD Move &bull; Shift Sprint &bull; Space Jump &bull; Q Evade Dash &bull; T Taunt &bull; Hold E Dance &bull; Click/Drag Look &bull; Scroll Zoom &bull; B Toggle Bot (solo) &bull; R Respawn Bot (solo) &bull; Space Next Spectate &bull; C Controls
   </div>
 
   <!-- Non-Obtrusive Mobile Touch Controls (Visible only on phones/tablets) -->
@@ -2321,6 +2499,7 @@
     <button id="mobile-dash-btn" type="button" aria-label="Evade Dash">
       <span id="mobile-dash-label">EVADE</span>
     </button>
+    <button id="mobile-taunt-btn" type="button" aria-label="Taunt">TAUNT</button>
     <button id="mobile-jump-btn" type="button" aria-label="Jump">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <line x1="12" y1="19" x2="12" y2="5"></line>
@@ -8496,6 +8675,7 @@ _buildVenatorHangar() {
       }
 
       grantBuff(type, basePos, showBannerFn) {
+        if (typeof SCORE !== 'undefined' && SCORE) { SCORE.pickups++; awardPoints(100, 'POWER-UP'); }
         if (type === 'speed') {
           this.activeBuffs.speed = this.durationSec * PROG.effMult();
           if (basePos) this.particles.spawn(basePos, 6, 0.75, 2.0, 0x22d3ee);
@@ -10039,6 +10219,48 @@ _buildVenatorHangar() {
 
       // Jump whoosh: noise through an upward-sweeping bandpass, ~0.2s.
       // Level sits between the walk and sprint footstep peaks.
+      // Taunt: a rude little two-blast airhorn (synthesized, no asset).
+      playTaunt() {
+        if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        for (const t0 of [0, 0.22]) {
+          for (const freq of [415, 466, 622]) {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sawtooth';
+            osc.frequency.value = freq;
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.0001, now + t0);
+            gain.gain.linearRampToValueAtTime(0.045, now + t0 + 0.02);
+            gain.gain.setValueAtTime(0.045, now + t0 + 0.13);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + t0 + 0.19);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + t0);
+            osc.stop(now + t0 + 0.2);
+          }
+        }
+      }
+
+      // Close-call heartbeat: a soft lub-dub you feel more than hear.
+      playHeartbeat() {
+        if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        for (const [t0, vol] of [[0, 0.22], [0.16, 0.14]]) {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(64, now + t0);
+          osc.frequency.exponentialRampToValueAtTime(38, now + t0 + 0.13);
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, now + t0);
+          gain.gain.linearRampToValueAtTime(vol, now + t0 + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + t0 + 0.16);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + t0);
+          osc.stop(now + t0 + 0.18);
+        }
+      }
+
       playJump() {
         if (!BOT_CONFIG.audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
@@ -13070,7 +13292,7 @@ _buildVenatorHangar() {
       }
     };
 
-    const spawnSecondaryNextbot = (minuteMark, silent = false) => {
+    const spawnSecondaryNextbot = (minuteMark, silent = false, asStalker = false) => {
       const secRig = new NextbotBillboardRig(defaultNextbotTex, false);
       scene.add(secRig.root);
       const secBot = new NextbotController(scene, secRig, physics, particles, navGraph, false);
@@ -13079,13 +13301,192 @@ _buildVenatorHangar() {
       secondaryChasers.push(secBot);
       // Host and solo roll a face here. Guests wait for the face id on the world snapshot.
       // Same for the golden roll: authoritative here, snapshot-carried for guests.
+      // The Stalker is the exception: fixed face, no golden roll, and his
+      // arrival is announced by the event that spawns him, not from here.
       if (NET.mode !== 'guest') {
-        assignBotFace(secBot, rollBotFace());
-        secBot.rollGolden();
+        if (asStalker) {
+          secBot.isStalker = true;
+          secBot.speedMultiplier = 1.3;
+          assignBotFace(secBot, STALKER_FACE);
+        } else {
+          assignBotFace(secBot, rollBotFace());
+          secBot.rollGolden();
+        }
       }
-      if (!silent) showBanner(`${minuteMark}:00 — ANOTHER ONE HAS ENTERED`, 2800, true);
+      if (!silent && !asStalker) showBanner(`${minuteMark}:00 — ANOTHER ONE HAS ENTERED`, 2800, true);
       return secBot;
     };
+
+    // The Stalker event: Mr. Incredible enters as an EXTRA bot (the dread
+    // secondaries keep their own schedule) and the whole arena is told.
+    // Host broadcasts so every guest's screen carries the same warning.
+    const STALKER_BANNER = '⚠ MR. INCREDIBLE HAS ENTERED THE ARENA — HE MOVES WHEN YOU LOOK AWAY ⚠';
+    const spawnStalkerEvent = () => {
+      stalkerBot = spawnSecondaryNextbot(0, true, true);
+      cameraRig.triggerShake(0.3);
+      showBanner(STALKER_BANNER, 4200, true);
+      if (NET.mode === 'host') broadcast({ t: 'ev', k: 'stalker' });
+    };
+    // ===== SCORE, RECORDS & THE STALKER (Brian's Dec 23 batch) =====
+    // Points: survival pays 10/s; close calls pay 50 x combo; pickups 100;
+    // taunts 25 (100 if a bot is close enough to hear its feelings hurt);
+    // shotgun kills 150. Records persist per map (best time + best score)
+    // and the bestiary tracks every face encountered / caught by.
+    const fmtClock = (s) => {
+      s = Math.max(0, Math.floor(s || 0));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    };
+    let SCORE = null;
+    const resetScore = () => {
+      SCORE = { points: 0, closeCalls: 0, bestCombo: 0, combo: 0, comboTimer: 0, closeCallCd: 0, pickups: 0, taunts: 0, kills: 0, distance: 0 };
+      _scoreLastT = 0;
+    };
+    let _scoreLastT = 0;
+    let slowmoT = 0;
+    const scorePopEl = document.getElementById('score-pop');
+    const roundClockEl = document.getElementById('round-clock');
+    const roundClockValEl = document.getElementById('round-clock-val');
+    const roundScoreValEl = document.getElementById('round-score-val');
+    const showScorePop = (text) => {
+      if (!scorePopEl) return;
+      scorePopEl.textContent = text;
+      scorePopEl.classList.remove('pop');
+      void scorePopEl.offsetWidth;
+      scorePopEl.classList.add('pop');
+    };
+    const awardPoints = (n, label) => {
+      if (!SCORE || !(n > 0)) return;
+      SCORE.points += n;
+      if (label) showScorePop(`+${n} ${label}`);
+    };
+    // --- Per-map personal bests ---
+    const MAP_NAMES = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar' };
+    let mapBests = {};
+    try { mapBests = JSON.parse(NBA_STORAGE.get('map-bests', '{}')) || {}; } catch (_) { mapBests = {}; }
+    const saveMapBests = () => { try { NBA_STORAGE.set('map-bests', JSON.stringify(mapBests)); } catch (_) {} };
+    // Returns true when this run set a new best TIME for the map.
+    const recordMapBest = (mapId, time, score) => {
+      if (!mapId) return false;
+      const cur = mapBests[mapId] || { t: 0, s: 0 };
+      const newTime = time > cur.t;
+      if (newTime) cur.t = time;
+      if (score > cur.s) cur.s = Math.floor(score);
+      mapBests[mapId] = cur;
+      saveMapBests();
+      return newTime;
+    };
+    // --- Bestiary ---
+    let bestiary = { seen: [], caught: [] };
+    try {
+      const rawB = JSON.parse(NBA_STORAGE.get('bestiary-v1', 'null'));
+      if (rawB && Array.isArray(rawB.seen)) bestiary = { seen: rawB.seen, caught: Array.isArray(rawB.caught) ? rawB.caught : [] };
+    } catch (_) {}
+    const bestiarySeen = new Set(bestiary.seen);
+    const bestiaryCaught = new Set(bestiary.caught);
+    const saveBestiary = () => {
+      try { NBA_STORAGE.set('bestiary-v1', JSON.stringify({ seen: [...bestiarySeen], caught: [...bestiaryCaught] })); } catch (_) {}
+    };
+    const bestiaryNoteSeen = (faceId) => {
+      if (!faceId || bestiarySeen.has(faceId)) return;
+      bestiarySeen.add(faceId);
+      saveBestiary();
+      const st = document.getElementById('bestiary-btn-state');
+      if (st) st.textContent = `${bestiarySeen.size}/${MediaLibrary.bots.length || 73}`;
+    };
+    const bestiaryNoteCaught = (faceId) => {
+      if (!faceId) return;
+      bestiaryNoteSeen(faceId);
+      if (!bestiaryCaught.has(faceId)) { bestiaryCaught.add(faceId); saveBestiary(); }
+    };
+    // --- Taunt (T): noise, points, and a 3s bot rush if they are close ---
+    let tauntCd = 0;
+    const doTaunt = () => {
+      if (inMainMenu || isGameOver || NET.spectating || gamePhase !== 'ACTIVE' || tauntCd > 0) return;
+      tauntCd = 5;
+      chaseAudio.playTaunt();
+      if (SCORE) SCORE.taunts++;
+      let d = Infinity;
+      for (const b of [chaser, ...secondaryChasers]) {
+        if (b && !b._dead) d = Math.min(d, b.position.distanceTo(controller.position));
+      }
+      if (d < 12) awardPoints(100, 'RISKY TAUNT'); else awardPoints(25, 'TAUNT');
+      showBanner('📣 TAUNTED!', 900);
+      for (const b of [chaser, ...secondaryChasers]) {
+        if (b && !b._dead && b.position.distanceTo(controller.position) < 45) b._tauntRushT = 3;
+      }
+    };
+    // --- The Stalker: a RARE event, not a schedule. Mr. Incredible
+    // (Uncanny) may enter on a long randomized cooldown — first possible
+    // visit 2–5 minutes into a round, and 5–9 minutes before he can
+    // return after an appearance — so most rounds never see him. He only
+    // moves while NO alive player is looking at him (facing within ~45
+    // degrees with clear line of sight). Statue-still while watched;
+    // +30% speed while free. Host/solo simulate him; guests inherit the
+    // frozen state from the host's snapshots automatically.
+    const STALKER_FACE = 'nextbot_uncanny_mr_incredible.webp';
+    let stalkerBot = null;
+    let stalkerCooldown = 120 + Math.random() * 180;
+    const stalkerAlive = () => !!(stalkerBot && !stalkerBot._dead && secondaryChasers.includes(stalkerBot));
+    let _stalkerCheckT = 0;
+    const _segHitsBox = (ox, oy, oz, dx, dy, dz, b) => {
+      let tmin = 0.02, tmax = 1;
+      const axes = [[ox, dx, b.minX, b.maxX], [oy, dy, b.minY, b.maxY], [oz, dz, b.minZ, b.maxZ]];
+      for (const [o, d, lo, hi] of axes) {
+        if (Math.abs(d) < 1e-8) { if (o < lo || o > hi) return false; }
+        else {
+          let t1 = (lo - o) / d, t2 = (hi - o) / d;
+          if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+          tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+          if (tmin > tmax) return false;
+        }
+      }
+      return tmin < 0.98;
+    };
+    const stalkerObserved = (bot) => {
+      const bp = bot.position;
+      const observers = [];
+      if (!NET.spectating && !isGameOver) {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        observers.push({ x: controller.position.x, y: controller.position.y + 1.55, z: controller.position.z, dx: dir.x, dz: dir.z });
+      }
+      if (NET.mode === 'host') {
+        for (const r of NET.remotes.values()) {
+          if (!r.alive || r.spectator) continue;
+          observers.push({ x: r.pos.x, y: r.pos.y + 1.55, z: r.pos.z, dx: Math.sin(r.yaw || 0), dz: Math.cos(r.yaw || 0) });
+        }
+      }
+      for (const o of observers) {
+        const vx = bp.x - o.x, vz = bp.z - o.z;
+        const dist = Math.hypot(vx, vz);
+        if (dist > 80 || dist < 0.001) continue;
+        const dot = (vx * o.dx + vz * o.dz) / dist;
+        if (dot < 0.70) continue; // outside the ~45 degree view cone
+        const dy = (bp.y + 1.0) - o.y;
+        let blocked = false;
+        for (const b of physics.boxes) {
+          if (_segHitsBox(o.x, o.y, o.z, vx, dy, vz, b)) { blocked = true; break; }
+        }
+        if (!blocked) return true;
+      }
+      return false;
+    };
+    const updateStalkerAndRush = (dt) => {
+      if (tauntCd > 0) tauntCd -= dt;
+      for (const b of [chaser, ...secondaryChasers]) {
+        if (b && b._tauntRushT > 0) b._tauntRushT -= dt;
+      }
+      _stalkerCheckT -= dt;
+      if (_stalkerCheckT > 0) return;
+      _stalkerCheckT = 0.12;
+      for (const sec of secondaryChasers) {
+        if (!sec || sec._dead) continue;
+        if (sec.isStalker) sec._stalkerFrozen = stalkerObserved(sec);
+        sec.speedMultiplier = (sec.isStalker ? 1.3 : 1.0) * (sec._tauntRushT > 0 ? 1.3 : 1.0);
+      }
+    };
+    resetScore();
+
     const powerUps = new PowerUpManager(scene, particles, chaseAudio, world.powerUpSpawns, physics);
     const buffFx = new BuffEffects(scene);
     const shotgun = new ShotgunSystem(scene, physics, chaseAudio, world.powerUpSpawns, camera);
@@ -13603,6 +14004,9 @@ _buildVenatorHangar() {
     // Skip faces already on the field while any other picture is left.
     const rollBotFace = () => {
       const used = new Set();
+      // Mr. Incredible is reserved: he only ever enters as the Stalker
+      // event, never as an ordinary rolled secondary.
+      used.add(STALKER_FACE);
       if (chaser.faceId) used.add(chaser.faceId);
       for (const sec of secondaryChasers) if (sec.faceId) used.add(sec.faceId);
       // Secondaries take the next faces in the round's appearance order, so a
@@ -13618,6 +14022,7 @@ _buildVenatorHangar() {
       const faceId = typeof id === 'string' && id ? id : null;
       if (!bot || bot._dead || bot.faceId === faceId) return;
       bot.faceId = faceId;
+      bestiaryNoteSeen(faceId);
       const token = (bot._faceToken = (bot._faceToken || 0) + 1);
       const entry = MediaLibrary.find('bots', faceId);
       if (!entry) {
@@ -13889,6 +14294,7 @@ _buildVenatorHangar() {
         safeSend(NET.hostConn, { t: 'sgfire', bot: hitIdx });
       } else if (hitIdx >= 0) {
         applyBotKillByIndex(hitIdx, true);
+        if (SCORE) { SCORE.kills++; awardPoints(150, 'BOT DOWN'); }
         showBanner('Nextbot destroyed', 2000, true);
       }
     };
@@ -14008,7 +14414,7 @@ _buildVenatorHangar() {
         ctx.beginPath();
         ctx.arc(bx, by, r, 0, Math.PI * 2);
         ctx.lineWidth = 3;
-        ctx.strokeStyle = bot.isGolden ? '#f5c542' : '#dc2626';
+        ctx.strokeStyle = bot.isStalker ? '#a855f7' : (bot.isGolden ? '#f5c542' : '#dc2626');
         ctx.stroke();
       }
       // You: green dot dead center, with a facing tick
@@ -14294,6 +14700,9 @@ _buildVenatorHangar() {
         cycleSpectateTarget();
       } else if (e.code === 'KeyR') {
         respawnBotFar();
+      } else if (e.code === 'KeyT') {
+        e.preventDefault();
+        doTaunt();
       } else if (e.code === 'KeyB') {
         e.preventDefault();
         toggleBotActive();
@@ -14798,22 +15207,26 @@ _buildVenatorHangar() {
       syncBotPickSummary();
     };
 
+    const menuBestiaryScreen = document.getElementById('menu-bestiary-screen');
     function showMenuPanel(which, keepStatus = false) {
       const isNet = which === 'host' || which === 'join';
       const isBots = which === 'bots';
       const isDev = which === 'dev';
       const isChar = which === 'char';
       const isMap = which === 'map';
-      menuActionsMain.hidden = isNet || isBots || isDev || isChar || isMap;
+      const isBestiary = which === 'bestiary';
+      menuActionsMain.hidden = isNet || isBots || isDev || isChar || isMap || isBestiary;
       menuNetPanel.hidden = !isNet;
       if (menuBotScreen) menuBotScreen.hidden = !isBots;
       if (menuCharScreen) menuCharScreen.hidden = !isChar;
       if (menuMapScreen) menuMapScreen.hidden = !isMap;
+      if (menuBestiaryScreen) menuBestiaryScreen.hidden = !isBestiary;
       if (drawer) drawer.hidden = !isDev;
       if (btnOpenBotPick) {
-        btnOpenBotPick.hidden = isBots || isDev || isChar || isMap;
+        btnOpenBotPick.hidden = isBots || isDev || isChar || isMap || isBestiary;
         btnOpenBotPick.disabled = which === 'join';
       }
+      if (isBestiary) { refreshBestiary(); stopCharPreview(); stopMapPreview(); return; }
       if (menuBotNote) menuBotNote.hidden = which !== 'join';
       mainMenuOverlay.classList.toggle('choosing', isBots);
       if (isChar) { refreshCharMenu(); startCharPreview(); stopMapPreview(); return; }
@@ -14920,6 +15333,33 @@ _buildVenatorHangar() {
         e.stopPropagation();
         showMenuPanel('main');
       });
+    }
+    const btnBestiary = document.getElementById('btn-bestiary');
+    const btnBestiaryBack = document.getElementById('btn-bestiary-back');
+    if (btnBestiary) {
+      btnBestiary.addEventListener('click', (e) => {
+        e.stopPropagation();
+        chaseAudio.unlock();
+        showMenuPanel('bestiary');
+      });
+    }
+    if (btnBestiaryBack) {
+      btnBestiaryBack.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showMenuPanel('main');
+      });
+    }
+    const mobileTauntBtn = document.getElementById('mobile-taunt-btn');
+    if (mobileTauntBtn) {
+      mobileTauntBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        doTaunt();
+      });
+    }
+    // Set the bestiary button's count on load.
+    {
+      const st = document.getElementById('bestiary-btn-state');
+      if (st) st.textContent = `${bestiarySeen.size}/${MediaLibrary.bots.length || 73}`;
     }
 
     const revealChosenBot = () => {
@@ -15095,6 +15535,31 @@ _buildVenatorHangar() {
           gp.textContent = tri > 0 ? `${PROG.points} (+${tri} this run)` : `${PROG.points}`;
         }
       }
+      // Post-round report card + per-map best + bestiary caught-by mark.
+      {
+        const setStat = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+        setStat('game-over-score', `${Math.floor(SCORE ? SCORE.points : 0)}`);
+        setStat('game-over-closecalls', SCORE ? `${SCORE.closeCalls} (best x${SCORE.bestCombo})` : '0');
+        setStat('game-over-pickups', SCORE ? `${SCORE.pickups}` : '0');
+        setStat('game-over-taunts', SCORE ? `${SCORE.taunts}` : '0');
+        setStat('game-over-kills', SCORE ? `${SCORE.kills}` : '0');
+        setStat('game-over-distance', SCORE ? `${Math.round(SCORE.distance)}m` : '0m');
+        const mapId = activeRoundMap ? activeRoundMap.id : world.mapId;
+        const isNewBest = recordMapBest(mapId, survivalTime, SCORE ? SCORE.points : 0);
+        const mb = document.getElementById('game-over-mapbest');
+        if (mb && mapId) {
+          const best = mapBests[mapId];
+          mb.hidden = false;
+          mb.innerHTML = `${MAP_NAMES[mapId] || mapId} best: <strong>${fmtClock(best ? best.t : 0)}</strong>${isNewBest ? ' — <strong>NEW BEST!</strong>' : ''}`;
+        }
+        let nearest = null, nd = 3;
+        for (const b of [chaser, ...secondaryChasers]) {
+          if (!b || b._dead || !b.faceId) continue;
+          const d = b.position.distanceTo(controller.position);
+          if (d < nd) { nd = d; nearest = b; }
+        }
+        if (nearest) bestiaryNoteCaught(nearest.faceId);
+      }
 
       // Release pointer lock and clear active inputs so user can click Try Again cleanly
       if (document.pointerLockElement && document.exitPointerLock) {
@@ -15189,6 +15654,9 @@ _buildVenatorHangar() {
 
       // Reset round timers & keep bot hidden until Start + 5s countdown finishes
       survivalTime = 0;
+      resetScore();
+      stalkerBot = null;
+      stalkerCooldown = 120 + Math.random() * 180;
       progBanked = 0;
       unlockSnapshot = unlockedCosmeticIds();
       lastDreadMinute = 0;
@@ -15778,7 +16246,46 @@ _buildVenatorHangar() {
       refreshBestReadout();
     };
 
+    // Per-map personal bests board (map screen) + bestiary rendering.
+    function refreshMapBestBoard() {
+      const board = document.getElementById('map-best-board');
+      if (!board) return;
+      let html = '<div class="mbb-title">Personal Bests</div>';
+      for (const id of MAP_IDS) {
+        const b = mapBests[id];
+        html += `<div class="mbb-row"><span>${MAP_NAMES[id] || id}</span><span class="mbb-val">${b && b.t > 0 ? `${fmtClock(b.t)} · ${b.s || 0} pts` : '—'}</span></div>`;
+      }
+      board.innerHTML = html;
+    }
+    function refreshBestiary() {
+      const grid = document.getElementById('bestiary-grid');
+      const total = MediaLibrary.bots.length;
+      const st = document.getElementById('bestiary-btn-state');
+      if (st) st.textContent = `${bestiarySeen.size}/${total}`;
+      const count = document.getElementById('bestiary-count');
+      if (count) count.innerHTML = `Encountered <strong>${bestiarySeen.size}</strong> of ${total} · Caught you: <strong>${bestiaryCaught.size}</strong>`;
+      if (!grid) return;
+      grid.innerHTML = '';
+      for (const bot of MediaLibrary.bots) {
+        const seen = bestiarySeen.has(bot.id);
+        const caught = bestiaryCaught.has(bot.id);
+        const tile = document.createElement('div');
+        tile.className = `bot-pick-tile${seen ? '' : ' bestiary-unseen'}${caught ? ' bestiary-caught' : ''}`;
+        const img = document.createElement('img');
+        img.src = bot.url;
+        img.alt = seen ? botFaceLabel(bot) : 'Unknown nextbot';
+        img.loading = 'lazy';
+        tile.appendChild(img);
+        const name = document.createElement('span');
+        name.className = 'bot-pick-name';
+        name.textContent = seen ? botFaceLabel(bot) : '???';
+        tile.appendChild(name);
+        grid.appendChild(tile);
+      }
+    }
+
     const syncMapUI = () => {
+      refreshMapBestBoard();
       const guest = NET.mode === 'guest';
       const note = document.getElementById('map-note');
       const picker = document.getElementById('map-picker');
@@ -17165,6 +17672,9 @@ _buildVenatorHangar() {
         return;
       }
       assignBotFace(bot, a[8] || null);
+      // Guests flag their mirrored Stalker off the snapshot face so the
+      // minimap ring matches the host's. (Only the event bot wears it.)
+      if (bot !== chaser) bot.isStalker = a[8] === STALKER_FACE;
     };
 
     // Index 9 is the golden flag. Missing means an older host; leave the
@@ -17234,6 +17744,10 @@ _buildVenatorHangar() {
           cameraRig.triggerShake(0.24);
           chaseAudio.playBlackoutSound();
           showBanner('BLACKOUT', 2800, true);
+          break;
+        case 'stalker':
+          cameraRig.triggerShake(0.3);
+          showBanner(STALKER_BANNER, 4200, true);
           break;
         case 'pu_sync':
           powerUps.applySync(msg.items);
@@ -17398,7 +17912,8 @@ _buildVenatorHangar() {
     function animate() {
       requestAnimationFrame(animate);
 
-      const dt = Math.min(clock.getDelta(), 0.05);
+      let dt = Math.min(clock.getDelta(), 0.05);
+      if (slowmoT > 0) { slowmoT -= dt; dt *= 0.45; } // close-call slow-mo
       const isHost = NET.mode === 'host';
       const isGuest = NET.mode === 'guest';
 
@@ -17425,7 +17940,7 @@ _buildVenatorHangar() {
 
         // Escalating Dread: primary Nextbot gains +1% speed additively every 10s; secondary silent bots spawn every 60s
         if (botSpawned && BOT_CONFIG.active && !isGuest && !HUNTER.active) {
-          chaser.speedMultiplier = 1.0 + Math.floor(survivalTime / 10) * 0.01;
+          chaser.speedMultiplier = 1.0 + Math.floor(survivalTime / 10) * 0.01 + (chaser._tauntRushT > 0 ? 0.3 : 0);
           const dreadMinute = Math.floor(survivalTime / 60);
           if (dreadMinute > lastDreadMinute) {
             lastDreadMinute = dreadMinute;
@@ -17446,6 +17961,16 @@ _buildVenatorHangar() {
               showBanner('BLACKOUT', 2800, true);
               if (isHost) broadcast({ t: 'ev', k: 'blackout', dur: r2(blackoutRemaining) });
             }
+          }
+
+          // Rare Stalker event: on a long randomized cooldown Mr.
+          // Incredible may enter as an extra bot, announced arena-wide.
+          // The cooldown resets to 5–9 minutes whether or not he is
+          // currently alive, so he stays rare even in long rounds.
+          stalkerCooldown -= dt;
+          if (stalkerCooldown <= 0) {
+            if (!stalkerAlive()) spawnStalkerEvent();
+            stalkerCooldown = 300 + Math.random() * 240;
           }
         } else if (isGuest && blackoutRemaining > 0) {
           blackoutRemaining = Math.max(0, blackoutRemaining - dt);
@@ -17471,12 +17996,14 @@ _buildVenatorHangar() {
             if (isHost) {
               if (!chaser._dead && chaser._huntTarget) chaser.stepPhysics(subDt, chaser._huntTarget.pos, chaser._huntTarget.vel);
               for (const sec of secondaryChasers) {
+                if (sec.isStalker && sec._stalkerFrozen) continue; // watched: statue-still
                 if (sec._huntTarget) sec.stepPhysics(subDt, sec._huntTarget.pos, sec._huntTarget.vel);
               }
             } else {
               if (!chaser._dead) chaser.stepPhysics(subDt, controller.position, controller.velocity);
               for (let s = 0; s < secondaryChasers.length; s++) secondaryChasers[s]._swarmSlot = s;
               for (const sec of secondaryChasers) {
+                if (sec.isStalker && sec._stalkerFrozen) continue; // watched: statue-still
                 sec._swarmLeader = chaser;
                 sec.stepPhysics(subDt, controller.position, controller.velocity);
               }
@@ -17517,6 +18044,7 @@ _buildVenatorHangar() {
         updateDashHud();
         updateShotgunHud();
         updateMinimap(dt);
+        updateStalkerAndRush(dt);
         updateGoldenImmunityHud();
         const primaryPathTarget = isHost && chaser._huntTarget ? chaser._huntTarget.pos : controller.position;
         if (!chaser._dead) chaser.updateVisuals(dt, primaryPathTarget, camera.position, botSpawned && !HUNTER.active);
@@ -17597,6 +18125,30 @@ _buildVenatorHangar() {
           }
         }
 
+        // Score accrual (survival ticks + distance) and close-call
+        // detection: a bot inside 3.4m that has not caught you (catch is
+        // 1.15m) banks 50 x combo, with a heartbeat and a breath of slow-mo.
+        if (gamePhase === 'ACTIVE' && !isGameOver && SCORE && !NET.spectating && !iAmHunter()) {
+          const dT = survivalTime - _scoreLastT;
+          if (dT > 0) {
+            SCORE.points += dT * 10;
+            SCORE.distance += Math.hypot(controller.velocity.x, controller.velocity.z) * dT;
+            _scoreLastT = survivalTime;
+          }
+          if (SCORE.comboTimer > 0) { SCORE.comboTimer -= dt; if (SCORE.comboTimer <= 0) SCORE.combo = 0; }
+          if (SCORE.closeCallCd > 0) SCORE.closeCallCd -= dt;
+          if (botSpawned && BOT_CONFIG.active && closestDist > 1.15 && closestDist < 3.4 && SCORE.closeCallCd <= 0) {
+            SCORE.closeCalls++;
+            SCORE.combo++;
+            SCORE.bestCombo = Math.max(SCORE.bestCombo, SCORE.combo);
+            SCORE.comboTimer = 4;
+            SCORE.closeCallCd = 1.6;
+            awardPoints(50 * SCORE.combo, SCORE.combo > 1 ? `CLOSE CALL x${SCORE.combo}` : 'CLOSE CALL');
+            chaseAudio.playHeartbeat();
+            slowmoT = 0.22;
+          }
+        }
+
         if (!isGameOver) {
           // Subtle crimson danger vignette within 14m of any active Nextbot
           let nextVignette = '0';
@@ -17636,6 +18188,9 @@ _buildVenatorHangar() {
               botStatDist.textContent = BOT_CONFIG.active ? `${botDist.toFixed(1)}m` : 'PAUSED';
             }
             botStatTime.textContent = `${survivalTime.toFixed(1)}s`;
+            if (roundClockEl) roundClockEl.style.display = (!inMainMenu && gamePhase !== 'PRE_START') ? 'block' : 'none';
+            if (roundClockValEl) roundClockValEl.textContent = fmtClock(survivalTime);
+            if (roundScoreValEl) roundScoreValEl.textContent = `${Math.floor(SCORE ? SCORE.points : 0)}`;
             botStatBest.textContent = `${bestSurvivalTime.toFixed(1)}s`;
             botStatCaught.textContent = `${timesCaught}`;
             topBestVal.textContent = `${bestSurvivalTime.toFixed(1)}s`;
