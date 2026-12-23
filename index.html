@@ -3206,14 +3206,14 @@
       }
 
       setShirt(tex, texId) {
-        // The shirt graphic WRAPS the torso: a tube lathed to the body's
-        // own elliptical profile, carrying one full print centered on the
-        // chest and another centered on the back, seams meeting under the
-        // arms — a real all-over-print tee, not floating rectangles. The
-        // material is unlit and exempt from tone mapping, so the print
-        // reads at full brightness in any lighting. The texture is cloned
-        // per rig (wrapped 2x) so the shared bot-face texture that the
-        // actual nextbots use is never disturbed.
+        // A graphic TEE, not a wrapped picture (Brian's call, Dec 23): the
+        // torso tube is now plain off-white fabric, and the bot image sits
+        // on the CHEST as a print — a curved front panel that hugs the
+        // torso's own elliptical profile, the way a real screen-printed
+        // tee looks. The print material is unlit and exempt from tone
+        // mapping so the art reads at full brightness in any lighting.
+        // The texture is cloned per rig so the shared bot-face texture
+        // that the actual nextbots use is never disturbed.
         if (tex) {
           if (!this._shirtMesh) {
             const profile = [
@@ -3223,31 +3223,39 @@
               new THREE.Vector2(0.193, 0.26),
             ];
             const geo = new THREE.LatheGeometry(profile, 24);
-            const mat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, side: THREE.DoubleSide });
+            const mat = new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 0.92, metalness: 0.0 });
             this._shirtMesh = new THREE.Mesh(geo, mat);
             this._shirtMesh.scale.set(1.12, 1, 0.74);
             this._shirtMesh.position.set(0, 0.03, 0);
             this.chest.add(this._shirtMesh);
+            // Front print panel: an open cylinder segment centered on +Z
+            // (the chest), radii a touch proud of the lathe profile at
+            // every height so it never z-fights or sinks into the fabric.
+            const printGeo = new THREE.CylinderGeometry(0.202, 0.222, 0.28, 20, 1, true, -0.825, 1.65);
+            const printMat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
+            this._shirtPrint = new THREE.Mesh(printGeo, printMat);
+            this._shirtPrint.scale.set(1.13, 1, 0.75);
+            this._shirtPrint.position.set(0, 0.06, 0);
+            this.chest.add(this._shirtPrint);
           }
           if (this._shirtTexId !== texId || !this._shirtTex) {
             if (this._shirtTex) this._shirtTex.dispose();
             this._shirtTex = tex.clone();
-            this._shirtTex.wrapS = THREE.RepeatWrapping;
-            this._shirtTex.repeat.set(2, 1);
-            this._shirtTex.offset.set(0.5, 0);
             this._shirtTex.needsUpdate = true;
             this._shirtSrcVersion = tex.version;
-            this._shirtMesh.material.map = this._shirtTex;
-            this._shirtMesh.material.needsUpdate = true;
+            this._shirtPrint.material.map = this._shirtTex;
+            this._shirtPrint.material.needsUpdate = true;
           } else if (tex.version !== this._shirtSrcVersion) {
             // The shared source finished loading after the clone was made.
             this._shirtTex.needsUpdate = true;
             this._shirtSrcVersion = tex.version;
           }
           this._shirtMesh.visible = true;
+          this._shirtPrint.visible = true;
           this._shirtTexId = texId || null;
         } else if (this._shirtMesh) {
           this._shirtMesh.visible = false;
+          if (this._shirtPrint) this._shirtPrint.visible = false;
           this._shirtTexId = null;
         }
       }
