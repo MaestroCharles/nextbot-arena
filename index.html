@@ -2221,7 +2221,7 @@
           </button>
           <button class="btn-menu-secondary btn-brainrot" id="btn-bestiary" type="button">
             <span>Bestiary</span>
-            <span class="brainrot-state" id="bestiary-btn-state">0/73</span>
+            <span class="brainrot-state" id="bestiary-btn-state">0/74</span>
           </button>
         </div>
         <div class="menu-row-split">
@@ -2295,7 +2295,7 @@
           <span class="char-stat">Shirt</span>
         </div>
         <div id="cos-shirt-grid" role="group" aria-label="Shirt graphics"></div>
-        <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. Any Nextbot face can go on your shirt — no unlock needed.</p>
+        <p class="char-note">Capes and hats unlock by surviving on Freaky Mode. Trails unlock by maxing stats. A Nextbot face unlocks for your shirt once you have encountered it.</p>
         <button class="btn-menu-secondary" id="btn-char-back" type="button">Back</button>
       </div>
       <div class="menu-actions" id="menu-map-screen" hidden>
@@ -2312,6 +2312,8 @@
       <button class="map-btn" type="button" data-map="hospital" aria-pressed="false">Hospital</button>
       <button class="map-btn" type="button" data-map="colosseum" aria-pressed="false">Colosseum</button>
       <button class="map-btn" type="button" data-map="venator" aria-pressed="false">Venator Hangar</button>
+      <button class="map-btn" type="button" data-map="farm" aria-pressed="false">Sunny Farm</button>
+      <button class="map-btn" type="button" data-map="carrier" aria-pressed="false">Aircraft Carrier</button>
     </div>
     <p class="diff-note" id="map-note" hidden>Host picks the map</p>
         <div class="map-best-board" id="map-best-board"></div>
@@ -2319,7 +2321,7 @@
       </div>
       <div class="menu-actions menu-bot-screen" id="menu-bestiary-screen" hidden>
         <div class="menu-net-title">Bestiary</div>
-        <p class="bestiary-count" id="bestiary-count">Encountered <strong>0</strong> of 73</p>
+        <p class="bestiary-count" id="bestiary-count">Encountered <strong>0</strong> of 74</p>
         <div class="bot-pick-grid" id="bestiary-grid" role="group" aria-label="Bestiary"></div>
         <button class="btn-menu-secondary" id="btn-bestiary-back" type="button">Back</button>
       </div>
@@ -2904,7 +2906,7 @@
     };
 
 
-    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum', 'venator'];
+    const MAP_IDS = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum', 'venator', 'farm', 'carrier'];
     let mapChoice = 'random';
     {
       const savedMap = NBA_STORAGE.get('map', 'random');
@@ -8495,12 +8497,496 @@ _buildVenatorHangar() {
     });
   }
 
+_buildFarm() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Sunny Sky, Pasture Grass, Red Barn, Hay Bale & Countryside Textures ──
+    const makeTex = (w, h, rx, ry, drawFn, repeat = true) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      if (repeat) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(rx, ry);
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const skyTex = makeTex(1024, 512, 1, 1, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0,  '#2b7fd4');
+      grad.addColorStop(0.45, '#6cb9f2');
+      grad.addColorStop(0.78, '#d4ecff');
+      grad.addColorStop(1.0,  '#fff2cf');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.75)';
+      for (let i = 0; i < 24; i++) {
+        const cx = (i * 97 + 25) % w;
+        const cy = 85 + ((i * 49) % 155);
+        g.beginPath();
+        g.ellipse(cx, cy, 44 + (i % 4) * 18, 14 + (i % 3) * 6, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, false);
+
+    const grassTex = makeTex(512, 512, 20, 20, (g, w, h) => {
+      g.fillStyle = '#5c8c3e';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 5000; i++) {
+        const r = 74 + ((i * 23) % 34);
+        const gr = 122 + ((i * 31) % 38);
+        const b = 46 + ((i * 17) % 24);
+        g.fillStyle = `rgb(${r},${gr},${b})`;
+        g.fillRect((i * 83) % w, (i * 149) % h, 3, 3);
+      }
+    });
+
+    const fieldTex = makeTex(512, 512, 28, 28, (g, w, h) => {
+      g.fillStyle = '#c8a84a';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 32) {
+        g.fillStyle = y % 64 === 0 ? 'rgba(92,140,62,0.55)' : 'rgba(218,184,82,0.45)';
+        g.fillRect(0, y, w, 16);
+      }
+    });
+
+    const dirtTex = makeTex(256, 512, 1, 8, (g, w, h) => {
+      g.fillStyle = '#9c7c54';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2000; i++) {
+        const v = 125 + ((i * 29) % 36);
+        g.fillStyle = `rgb(${v},${v - 28},${v - 58})`;
+        g.fillRect((i * 67) % w, (i * 113) % h, 3, 3);
+      }
+    });
+
+    const barnTex = makeTex(512, 512, 4, 1, (g, w, h) => {
+      g.fillStyle = '#9e2620';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(52,12,8,0.35)';
+      for (let x = 0; x < w; x += 24) g.fillRect(x, 0, 3, h);
+      g.strokeStyle = '#f2efe8';
+      g.lineWidth = 14;
+      g.strokeRect(120, 140, 272, 350);
+      g.beginPath();
+      g.moveTo(120, 140); g.lineTo(392, 490);
+      g.moveTo(392, 140); g.lineTo(120, 490);
+      g.stroke();
+      g.fillStyle = '#f2efe8';
+      g.fillRect(0, 0, w, 24);
+    });
+
+    const houseTex = makeTex(512, 512, 4, 1, (g, w, h) => {
+      g.fillStyle = '#ebe2cc';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(140,126,102,0.30)';
+      for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 4);
+      for (const wx of [90, 310]) {
+        g.fillStyle = '#385c42';
+        g.fillRect(wx - 24, 140, 158, 128);
+        g.fillStyle = '#8ec0db';
+        g.fillRect(wx, 154, 110, 100);
+        g.strokeStyle = '#f5f2ea';
+        g.lineWidth = 6;
+        g.strokeRect(wx, 154, 110, 100);
+      }
+    });
+
+    const hayTex = makeTex(256, 256, 3, 2, (g, w, h) => {
+      g.fillStyle = '#d9b44a';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1800; i++) {
+        g.fillStyle = i % 2 === 0 ? '#e8c968' : '#b59030';
+        g.fillRect((i * 59) % w, (i * 97) % h, 14, 2);
+      }
+      g.fillStyle = '#6e4e26';
+      g.fillRect(w * 0.25, 0, 6, h);
+      g.fillRect(w * 0.75, 0, 6, h);
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const grassMat   = makeMat({ map: grassTex, roughness: 0.96, metalness: 0.02 });
+    const fieldMat   = makeMat({ map: fieldTex, roughness: 0.96, metalness: 0.02 });
+    const dirtMat    = makeMat({ map: dirtTex, roughness: 0.94, metalness: 0.02 });
+    const barnMat    = makeMat({ map: barnTex, roughness: 0.85, metalness: 0.04 });
+    const houseMat   = makeMat({ map: houseTex, roughness: 0.82, metalness: 0.04 });
+    const hayMat     = makeMat({ map: hayTex, roughness: 0.92, metalness: 0.02 });
+    const woodMat    = makeMat({ color: 0x7d5836, roughness: 0.88, metalness: 0.04 });
+    const roofMat    = makeMat({ color: 0x4f4640, roughness: 0.85, metalness: 0.08 });
+    const siloMat    = makeMat({ color: 0xbec7ce, roughness: 0.42, metalness: 0.62 });
+    const greenTrac  = makeMat({ color: 0x2a7d32, roughness: 0.45, metalness: 0.22 });
+    const redTrac    = makeMat({ color: 0xb82822, roughness: 0.45, metalness: 0.22 });
+    const tireMat    = makeMat({ color: 0x1d2024, roughness: 0.90, metalness: 0.05 });
+    const invisWall  = makeMat({ transparent: true, opacity: 0.0, depthWrite: false });
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addDecoMesh = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+      this._dynGeos.push(geo);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      this.scene.add(mesh);
+      this._spawned.push(mesh);
+    };
+
+    // ── 0. Pasture Ground, Dirt Farm Lane, Rolling Countryside Horizon & Split-Rail Fence ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, grassMat, true, false);
+    addDecoMesh(new THREE.PlaneGeometry(8.5, 96.0), dirtMat, 0, 0.018, 0, -Math.PI / 2, 0, 0);
+    addDecoMesh(new THREE.PlaneGeometry(480, 480), fieldMat, 0, -0.45, 0, -Math.PI / 2, 0, 0);
+
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, invisWall, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, invisWall, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, invisWall, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, invisWall, true, false);
+
+    for (const yBar of [0.55, 1.05]) {
+      this._addBox(0, yBar, -49.6, 99.6, 0.16, 0.18, woodMat, false, false);
+      this._addBox(0, yBar,  49.6, 99.6, 0.16, 0.18, woodMat, false, false);
+      this._addBox(-49.6, yBar, 0, 0.18, 0.16, 99.6, woodMat, false, false);
+      this._addBox( 49.6, yBar, 0, 0.18, 0.16, 99.6, woodMat, false, false);
+    }
+    for (let p = -48; p <= 48; p += 8) {
+      this._addBox(p, 0, -49.6, 0.28, 1.35, 0.28, woodMat, false, false);
+      this._addBox(p, 0,  49.6, 0.28, 1.35, 0.28, woodMat, false, false);
+      this._addBox(-49.6, 0, p, 0.28, 1.35, 0.28, woodMat, false, false);
+      this._addBox( 49.6, 0, p, 0.28, 1.35, 0.28, woodMat, false, false);
+    }
+
+    // ── 1. Big Classic Red Barn (4.0m roof) & Tall Galvanized Grain Silo ──
+    span(-28.0, -8.0, 0, 4.0, -34.0, -14.0, barnMat);
+    this._addWedgeRamp(-21.0, -15.0, -14.0,  -4.0, 0, 4.0, '-z', woodMat);
+    this._addWedgeRamp(-38.0, -28.0, -27.0, -21.0, 0, 4.0, '+x', woodMat);
+    this._addBox(-34.0, 0, -32.0, 5.2, 11.5, 5.2, siloMat, true, true);
+    addDecoMesh(new THREE.CylinderGeometry(3.2, 3.2, 11.5, 16), siloMat, -34.0, 5.75, -32.0);
+    addDecoMesh(new THREE.SphereGeometry(3.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), siloMat, -34.0, 11.5, -32.0);
+
+    // ── 2. Country Farmhouse (4.0m roof) & Flush Timber Sky-Bridge ──
+    span(8.0, 28.0, 0, 4.0, -34.0, -14.0, houseMat);
+    this._addWedgeRamp(15.0, 21.0, -14.0,  -4.0, 0, 4.0, '-z', woodMat);
+    this._addWedgeRamp(28.0, 38.0, -27.0, -21.0, 0, 4.0, '-x', woodMat);
+    span(-8.0, 8.0, 3.55, 4.0, -26.0, -20.0, woodMat);
+    this._addBox(-7.2, 0, -23.0, 1.2, 3.55, 1.2, woodMat);
+    this._addBox( 7.2, 0, -23.0, 1.2, 3.55, 1.2, woodMat);
+
+    // ── 3. West Golden Hay-Bale Pyramid & Scattered Bales ──
+    span(-34.0, -22.0, 0,   1.4,  8.0, 22.0, hayMat);
+    span(-32.0, -24.0, 1.4, 2.8, 10.0, 20.0, hayMat);
+    this._addWedgeRamp(-22.0, -15.0, 12.0, 18.0, 0, 1.4, '-x', hayMat);
+    this._addBox(-16.0, 0,  2.0, 2.6, 1.2, 2.6, hayMat, true, true);
+    this._addBox(-34.0, 0, -6.0, 2.6, 1.2, 2.6, hayMat, true, true);
+
+    // ── 4. East Windmill Water Tower (3.2m deck + Overhead Windmill Sail Blades) ──
+    span(26.0, 36.0, 0, 3.2, 10.0, 20.0, woodMat);
+    this._addWedgeRamp(18.0, 26.0, 12.0, 18.0, 0, 3.2, '+x', woodMat);
+    this._addBox(34.0, 3.2, 15.0, 2.2, 6.8, 2.2, woodMat, true, true);
+    this._addBox(32.5, 9.6, 15.0, 0.35, 8.4, 1.1, hayMat, false, false);
+    this._addBox(32.5, 9.6, 15.0, 0.35, 1.1, 8.4, hayMat, false, false);
+
+    // ── 5. South Covered Tractor Shed (3.2m roof) & Two Parked 3D Farm Tractors ──
+    span(-16.0, 16.0, 0, 3.2, 28.0, 38.0, roofMat);
+    this._addWedgeRamp(-26.0, -16.0, 30.0, 36.0, 0, 3.2, '+x', woodMat);
+    this._addWedgeRamp( 16.0,  26.0, 30.0, 36.0, 0, 3.2, '-x', woodMat);
+
+    const addTractor = (cx, cz, mat) => {
+      this._addBox(cx, 0,   cz,       2.6, 1.2, 5.0, mat, true, true);
+      this._addBox(cx, 1.2, cz + 1.0, 2.0, 1.0, 2.2, mat, true, true);
+      addDecoMesh(new THREE.CylinderGeometry(1.05, 1.05, 0.55, 12), tireMat, cx - 1.45, 1.05, cz + 1.2, 0, 0, Math.PI / 2);
+      addDecoMesh(new THREE.CylinderGeometry(1.05, 1.05, 0.55, 12), tireMat, cx + 1.45, 1.05, cz + 1.2, 0, 0, Math.PI / 2);
+      this._addBox(cx + 0.7, 1.2, cz - 1.6, 0.24, 1.3, 0.24, tireMat, false, false);
+    };
+    addTractor(-9.0, 16.0, greenTrac);
+    addTractor( 9.0, 16.0, redTrac);
+
+    // ── 6. Bot Parkour Navigation Graph ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);   addN('g_yard', 0, 0, -2.0, true);
+    addN('g_b_s', -18.0, 0, -2.0, true); addN('g_b_w', -40.0, 0, -24.0, true);
+    addN('g_f_s',  18.0, 0, -2.0, true); addN('g_f_e',  40.0, 0, -24.0, true);
+    addN('g_hay_e', -13.0, 0, 15.0, true); addN('g_wm_w', 16.0, 0, 15.0, true);
+    addN('g_sh_w',  -28.0, 0, 33.0, true); addN('g_sh_e', 28.0, 0, 33.0, true);
+
+    addN('barn_r', -18.0, 4.0, -23.0); addN('bridge', 0, 4.0, -23.0); addN('house_r', 18.0, 4.0, -23.0);
+    addE('g_b_s', 'barn_r', 'ramp');   addE('g_b_w', 'barn_r', 'ramp');
+    addE('g_f_s', 'house_r', 'ramp');  addE('g_f_e', 'house_r', 'ramp');
+    addE('barn_r', 'bridge', 'walk');  addE('bridge', 'house_r', 'walk');
+    addE('bridge', 'g_yard', 'drop');
+
+    addN('hay_1', -23.0, 1.4, 15.0); addN('hay_2', -28.0, 2.8, 15.0);
+    addE('g_hay_e', 'hay_1', 'ramp'); addE('hay_1', 'hay_2', 'jump');
+
+    addN('wm_deck', 29.0, 3.2, 15.0); addE('g_wm_w', 'wm_deck', 'ramp');
+    addN('shed_c', 0, 3.2, 33.0);     addE('g_sh_w', 'shed_c', 'ramp'); addE('g_sh_e', 'shed_c', 'ramp');
+
+    // ── 7. Power-Up Spawns & Bright Golden-Afternoon Country Lighting ──
+    for (const [x, y, z] of [
+      [-18.0, 4.0, -23.0], [0, 4.0, -23.0], [18.0, 4.0, -23.0],
+      [-28.0, 2.8, 15.0], [29.0, 3.2, 15.0], [0, 3.2, 33.0],
+      [0, 0, -2.0], [-9.0, 2.2, 17.0], [9.0, 2.2, 17.0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0xcbe8ff, hemiGround: 0x7a9650, hemi: 1.05,
+      sun: 0xfff3d4, sunI: 1.52,
+      bounce: 0xd9c78f, bounceI: 0.44,
+      fog: 0xd6ebfa, bg: 0x6cb9f2, fogDensity: 0.0052,
+      sky: 0xffffff, skyTex, lantern: 0xffe8a3, wall: 0xffdc80, exposure: 1.06,
+    });
+  }
+
+_buildAircraftCarrier() {
+    this._batchRamps = false;
+    this.cityNodes = [];
+    this.cityEdges = [];
+    this.powerUpSpawns.length = 0;
+
+    // ── Procedural Ocean, Sunny Sky, Flight Deck & Naval Superstructure Textures ──
+    const makeTex = (w, h, rx, ry, drawFn, repeat = true) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      drawFn(g, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      if (repeat) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(rx, ry);
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._themeTex.push(tex);
+      return tex;
+    };
+
+    const skyTex = makeTex(1024, 512, 1, 1, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0,  '#1e6fc4');
+      grad.addColorStop(0.45, '#58a9ec');
+      grad.addColorStop(0.76, '#b8e0ff');
+      grad.addColorStop(1.0,  '#e6f4ff');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.72)';
+      for (let i = 0; i < 20; i++) {
+        const cx = (i * 107 + 30) % w;
+        const cy = 95 + ((i * 47) % 145);
+        g.beginPath();
+        g.ellipse(cx, cy, 48 + (i % 3) * 22, 14 + (i % 3) * 6, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, false);
+
+    const oceanTex = makeTex(512, 512, 42, 42, (g, w, h) => {
+      g.fillStyle = '#0c4a7a';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 24) {
+        g.fillStyle = y % 48 === 0 ? 'rgba(38,132,196,0.38)' : 'rgba(8,46,82,0.35)';
+        g.fillRect(0, y, w, 12);
+      }
+      g.fillStyle = 'rgba(225,244,255,0.42)';
+      for (let i = 0; i < 160; i++) {
+        g.fillRect((i * 89) % w, (i * 53) % h, 18 + (i % 14), 3);
+      }
+    });
+
+    const deckTex = makeTex(512, 512, 12, 12, (g, w, h) => {
+      g.fillStyle = '#333940';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 3800; i++) {
+        const v = 42 + ((i * 31) % 24);
+        g.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+        g.fillRect((i * 73) % w, (i * 137) % h, 2, 2);
+      }
+      g.fillStyle = '#e5b72e';
+      g.fillRect(w * 0.5 - 8, 0, 16, h);
+      g.fillStyle = 'rgba(235,240,245,0.75)';
+      g.fillRect(28, 0, 10, h);
+      g.fillRect(w - 38, 0, 10, h);
+      g.fillStyle = '#c43129';
+      g.fillRect(42, 0, 6, h);
+    });
+
+    const navalTex = makeTex(512, 512, 4, 2, (g, w, h) => {
+      g.fillStyle = '#7c8794';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(42,48,56,0.45)';
+      g.lineWidth = 3;
+      for (let y = 0; y < h; y += 64) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+      }
+      g.fillStyle = '#f0f4f8';
+      g.font = 'bold 130px sans-serif';
+      g.fillText('75', 175, 220);
+      g.fillStyle = '#d9a828';
+      g.fillRect(0, h - 42, w, 18);
+    });
+
+    const makeMat = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts);
+      this._themeMats.push(m);
+      return m;
+    };
+
+    const floorMat    = makeMat({ map: deckTex, roughness: 0.90, metalness: 0.08 });
+    const oceanMat    = makeMat({ map: oceanTex, roughness: 0.28, metalness: 0.25 });
+    const islandMat   = makeMat({ map: navalTex, roughness: 0.72, metalness: 0.25 });
+    const steelMat    = makeMat({ color: 0x5c6670, roughness: 0.65, metalness: 0.35 });
+    const hullMat     = makeMat({ color: 0x3b444f, roughness: 0.78, metalness: 0.28 });
+    const jetMat      = makeMat({ color: 0x8d99a6, roughness: 0.38, metalness: 0.45 });
+    const canopyMat   = makeMat({ color: 0x101c2b, roughness: 0.16, metalness: 0.72 });
+    const glassMat    = makeMat({ color: 0x1c3a52, emissive: 0x0d2638, emissiveIntensity: 0.45, roughness: 0.15, metalness: 0.65 });
+    const tractorMat  = makeMat({ color: 0xe3b124, roughness: 0.50, metalness: 0.20 });
+    const burnerMat   = makeMat({ color: 0xffa63d, emissive: 0xff6a14, emissiveIntensity: 1.6, roughness: 0.2 });
+    const invisWall   = makeMat({ transparent: true, opacity: 0.0, depthWrite: false });
+
+    const span = (x0, x1, y0, y1, z0, z1, mat, collide = true, cast = true) =>
+      this._addBox((x0 + x1) * 0.5, y0, (z0 + z1) * 0.5, x1 - x0, y1 - y0, z1 - z0, mat, collide, cast);
+
+    const addDecoMesh = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+      this._dynGeos.push(geo);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      this.scene.add(mesh);
+      this._spawned.push(mesh);
+    };
+
+    // ── 0. Flight Deck, Open-Ocean Horizon Plane & Invisible Sea-View Boundary Walls ──
+    this._addBox(0, -1.0, 0, 100, 1.0, 100, floorMat, true, false);
+    this._addBox(0, 0, -50.5, 102, 18.0, 1.0, invisWall, true, false);
+    this._addBox(0, 0,  50.5, 102, 18.0, 1.0, invisWall, true, false);
+    this._addBox(-50.5, 0, 0, 1.0, 18.0, 102, invisWall, true, false);
+    this._addBox( 50.5, 0, 0, 1.0, 18.0, 102, invisWall, true, false);
+
+    addDecoMesh(new THREE.PlaneGeometry(540, 540), oceanMat, 0, -3.8, 0, -Math.PI / 2, 0, 0);
+    this._addBox(0, -4.2, -50.2, 100.8, 4.2, 0.8, hullMat, false, false);
+    this._addBox(0, -4.2,  50.2, 100.8, 4.2, 0.8, hullMat, false, false);
+    this._addBox(-50.2, -4.2, 0, 0.8, 4.2, 100.8, hullMat, false, false);
+    this._addBox( 50.2, -4.2, 0, 0.8, 4.2, 100.8, hullMat, false, false);
+
+    this._addBox(0, 0, -49.8, 99.6, 0.9, 0.4, steelMat, false, false);
+    this._addBox(0, 0,  49.8, 99.6, 0.9, 0.4, steelMat, false, false);
+    this._addBox(-49.8, 0, 0, 0.4, 0.9, 99.6, steelMat, false, false);
+    this._addBox( 49.8, 0, 0, 0.4, 0.9, 99.6, steelMat, false, false);
+
+    // ── 1. Starboard Control Island Superstructure (3.6m -> 7.2m -> Pri-Fly Tower) ──
+    span(24.0, 40.0, 0, 3.6, -24.0, 18.0, islandMat);
+    this._addWedgeRamp(29.0, 35.0,  18.0,  28.0, 0, 3.6, '-z', steelMat);
+    this._addWedgeRamp(29.0, 35.0, -34.0, -24.0, 0, 3.6, '+z', steelMat);
+    span(28.0, 40.0, 3.6, 7.2, -12.0, 6.0, islandMat);
+    this._addWedgeRamp(29.0, 35.0, 6.0, 15.0, 3.6, 7.2, '-z', steelMat);
+    span(32.0, 40.0, 7.2, 11.4, -10.0, -2.0, islandMat);
+    this._addBox(31.8, 8.8, -6.0, 0.4, 1.5, 6.8, glassMat, false, false);
+    this._addBox(36.0, 11.4, -6.0, 1.1, 6.8, 1.1, steelMat, false, false);
+    this._addBox(36.0, 16.5, -6.0, 5.2, 0.45, 0.45, steelMat, false, false);
+    addDecoMesh(new THREE.CylinderGeometry(2.2, 0.6, 0.7, 12), jetMat, 36.0, 18.6, -6.0, 0.4, 0, 0);
+
+    // ── 2. Bow Ski-Jump Launch Ramp & Deck (4.0m) ──
+    span(-16.0, 16.0, 0, 4.0, -44.0, -36.0, steelMat);
+    this._addWedgeRamp(-12.0,  12.0, -36.0, -24.0, 0, 4.0, '-z', floorMat);
+    this._addWedgeRamp(-26.0, -16.0, -43.0, -37.0, 0, 4.0, '+x', steelMat);
+
+    // ── 3. Port Aircraft Elevator Deck (2.8m) & Stern Recovery Deck (2.8m) ──
+    span(-42.0, -30.0, 0, 2.8, -12.0, 14.0, steelMat);
+    this._addWedgeRamp(-39.0, -33.0,  14.0,  22.0, 0, 2.8, '-z', steelMat);
+    this._addWedgeRamp(-39.0, -33.0, -20.0, -12.0, 0, 2.8, '+z', steelMat);
+    this._addWedgeRamp(-30.0, -22.0,  -3.0,   5.0, 0, 2.8, '-x', steelMat);
+
+    span(-18.0, 18.0, 0, 2.8, 30.0, 40.0, steelMat);
+    this._addWedgeRamp(-14.0, -6.0, 22.0, 30.0, 0, 2.8, '+z', steelMat);
+    this._addWedgeRamp(  6.0, 14.0, 22.0, 30.0, 0, 2.8, '+z', steelMat);
+
+    // ── 4. Four Parked 3D Fighter Jets & Yellow Naval Tow Tractors ──
+    const addJet = (cx, cz, alongZ = true) => {
+      if (alongZ) {
+        this._addBox(cx, 0, cz, 3.0, 1.25, 10.4, jetMat, true, true);
+        this._addBox(cx, 1.25, cz - 1.2, 1.4, 0.65, 3.4, canopyMat, true, true);
+        this._addBox(cx, 0.55, cz + 0.8, 9.6, 0.25, 3.6, jetMat, false, false);
+        addDecoMesh(new THREE.ConeGeometry(1.1, 3.2, 10), jetMat, cx, 0.65, cz - 6.8, -Math.PI / 2, 0, 0);
+        this._addBox(cx - 1.1, 1.25, cz + 3.8, 0.28, 1.7, 2.0, jetMat, false, false);
+        this._addBox(cx + 1.1, 1.25, cz + 3.8, 0.28, 1.7, 2.0, jetMat, false, false);
+        this._addBox(cx - 0.75, 0.45, cz + 5.25, 0.6, 0.6, 0.25, burnerMat, false, false);
+        this._addBox(cx + 0.75, 0.45, cz + 5.25, 0.6, 0.6, 0.25, burnerMat, false, false);
+      } else {
+        this._addBox(cx, 0, cz, 10.4, 1.25, 3.0, jetMat, true, true);
+        this._addBox(cx + 1.2, 1.25, cz, 3.4, 0.65, 1.4, canopyMat, true, true);
+        this._addBox(cx - 0.8, 0.55, cz, 3.6, 0.25, 9.6, jetMat, false, false);
+        addDecoMesh(new THREE.ConeGeometry(1.1, 3.2, 10), jetMat, cx + 6.8, 0.65, cz, 0, 0, -Math.PI / 2);
+        this._addBox(cx - 3.8, 1.25, cz - 1.1, 2.0, 1.7, 0.28, jetMat, false, false);
+        this._addBox(cx - 3.8, 1.25, cz + 1.1, 2.0, 1.7, 0.28, jetMat, false, false);
+        this._addBox(cx - 5.25, 0.45, cz - 0.75, 0.25, 0.6, 0.6, burnerMat, false, false);
+        this._addBox(cx - 5.25, 0.45, cz + 0.75, 0.25, 0.6, 0.6, burnerMat, false, false);
+      }
+    };
+
+    addJet(-16.0, -14.0, true);
+    addJet(-16.0,  14.0, true);
+    addJet(  8.0, -12.0, true);
+    addJet( 10.0,  14.0, false);
+    this._addBox(-4.0, 0, -2.0, 3.4, 1.1, 2.0, tractorMat, true, true);
+    this._addBox( 8.0, 0,  2.0, 3.4, 1.1, 2.0, tractorMat, true, true);
+
+    // ── 5. Bot Parkour Navigation Graph ──
+    const addN = (id, x, y, z, foot = false) => this.cityNodes.push({ id, x, y, z, foot });
+    const addE = (a, b, type = 'walk') => this.cityEdges.push([a, b, type]);
+
+    addN('g_spawn', 0, 0, 10, true);      addN('g_mid', 0, 0, 0, true);
+    addN('g_isl_s', 32.0, 0, 30.0, true); addN('g_isl_n', 32.0, 0, -36.0, true);
+    addN('g_bow_s', 0, 0, -22.0, true);   addN('g_bow_w', -28.0, 0, -40.0, true);
+    addN('g_el_s', -36.0, 0, 24.0, true); addN('g_el_n', -36.0, 0, -22.0, true);
+    addN('g_el_e', -20.0, 0,  1.0, true);
+    addN('g_st_w', -10.0, 0, 20.0, true); addN('g_st_e', 10.0, 0, 20.0, true);
+
+    addN('isl_l1_s', 32.0, 3.6, 16.0); addN('isl_l1_n', 32.0, 3.6, -20.0); addN('isl_l2', 30.0, 7.2, 2.0);
+    addE('g_isl_s', 'isl_l1_s', 'ramp'); addE('g_isl_n', 'isl_l1_n', 'ramp');
+    addE('isl_l1_s', 'isl_l2', 'ramp');  addE('isl_l1_n', 'isl_l1_s', 'walk');
+    addE('isl_l2', 'g_mid', 'drop');
+
+    addN('bow_top', 0, 4.0, -40.0);
+    addE('g_bow_s', 'bow_top', 'ramp'); addE('g_bow_w', 'bow_top', 'ramp'); addE('bow_top', 'g_mid', 'drop');
+
+    addN('elev_c', -36.0, 2.8, 1.0);
+    addE('g_el_s', 'elev_c', 'ramp'); addE('g_el_n', 'elev_c', 'ramp'); addE('g_el_e', 'elev_c', 'ramp');
+
+    addN('stern_c', 0, 2.8, 35.0);
+    addE('g_st_w', 'stern_c', 'ramp'); addE('g_st_e', 'stern_c', 'ramp');
+
+    // ── 6. Power-Up Spawns & Crisp Open-Ocean Daylight ──
+    for (const [x, y, z] of [
+      [0, 4.0, -40.0], [30.0, 7.2, 2.0], [32.0, 3.6, -20.0],
+      [-36.0, 2.8, 1.0], [0, 2.8, 35.0],
+      [-16.0, 1.25, -10.5], [8.0, 1.25, -8.5], [0, 0, -10.0], [0, 0, 22.0],
+    ]) this.powerUpSpawns.push(new THREE.Vector3(x, y, z));
+
+    this._applyLook({
+      hemiSky: 0xc2e4ff, hemiGround: 0x3b5875, hemi: 1.02,
+      sun: 0xfff8e6, sunI: 1.50,
+      bounce: 0x7cb8e8, bounceI: 0.42,
+      fog: 0xb5dcf7, bg: 0x5aa8ea, fogDensity: 0.0055,
+      sky: 0xffffff, skyTex, lantern: 0xfff4d4, wall: 0xffe8b5, exposure: 1.06,
+    });
+  }
+
       loadMap(id, seed = 1) {
-        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum', 'venator'];
+        const known = ['castle', 'cathedral', 'hollow', 'backrooms', 'garage', 'skatepark', 'base', 'hospital', 'colosseum', 'venator', 'farm', 'carrier'];
         const nextId = known.includes(id) ? id : 'castle';
         const nextSeed = 1;
         if (this.mapId === nextId && this.mapSeed === nextSeed && this._spawned.length) return false;
-        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar' };
+        const names = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar', farm: 'Sunny Farm', carrier: 'Aircraft Carrier' };
         if (this._spawned.length) this._clearBuilt();
         this._batchRamps = false;
         this.mapId = nextId;
@@ -8546,6 +9032,14 @@ _buildVenatorHangar() {
         }
         if (nextId === 'venator') {
           this._buildVenatorHangar();
+          return true;
+        }
+        if (nextId === 'farm') {
+          this._buildFarm();
+          return true;
+        }
+        if (nextId === 'carrier') {
+          this._buildAircraftCarrier();
           return true;
         }
         return true;
@@ -13511,7 +14005,7 @@ _buildVenatorHangar() {
       }
     };
     // --- Per-map personal bests ---
-    const MAP_NAMES = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar' };
+    const MAP_NAMES = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar', farm: 'Sunny Farm', carrier: 'Aircraft Carrier' };
     let mapBests = {};
     try { mapBests = JSON.parse(NBA_STORAGE.get('map-bests', '{}')) || {}; } catch (_) { mapBests = {}; }
     const saveMapBests = () => { try { NBA_STORAGE.set('map-bests', JSON.stringify(mapBests)); } catch (_) {} };
