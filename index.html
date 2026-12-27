@@ -1940,14 +1940,45 @@
       line-height: 1.55;
       letter-spacing: 0.05em;
       color: #9e9589;
-      margin-bottom: 30px;
+      margin-bottom: 22px;
     }
 
     .menu-actions {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       max-width: 340px;
+    }
+
+    /* Condensed main menu: two buttons share one plane (Brian, Dec 27, 2026) */
+    .menu-row-split {
+      display: flex;
+      gap: 8px;
+    }
+
+    .menu-row-split > button {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    .menu-row-split .btn-menu-primary,
+    .menu-row-split .btn-menu-secondary {
+      text-align: center;
+      padding-left: 10px;
+      padding-right: 10px;
+    }
+
+    .menu-row-split .btn-menu-primary:hover,
+    .menu-row-split .btn-menu-secondary:hover {
+      padding-left: 10px;
+    }
+
+    .menu-row-split .btn-brainrot {
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 2px;
+      text-align: center;
     }
 
     .btn-menu-primary {
@@ -2132,31 +2163,41 @@
       </button>
       <p class="menu-bot-note" id="menu-bot-note" hidden>The host chooses the first nextbot.</p>
       <div class="menu-actions" id="menu-actions-main">
-        <button class="btn-menu-primary" id="btn-solo" type="button">Solo</button>
-        <button class="btn-menu-primary" id="btn-host-room" type="button">Host Room</button>
-        <button class="btn-menu-secondary" id="btn-join-room" type="button">Join Room</button>
-        <button class="btn-menu-secondary btn-brainrot" id="btn-character" type="button">
-          <span>Character</span>
-          <span class="brainrot-state" id="char-btn-points">0 pts</span>
-        </button>
-        <button class="btn-menu-secondary btn-brainrot" id="btn-map" type="button">
-          <span>Map</span>
-          <span class="brainrot-state" id="map-btn-state">Random</span>
-        </button>
-        <button class="btn-menu-secondary btn-brainrot" id="btn-bestiary" type="button">
-          <span>Bestiary</span>
-          <span class="brainrot-state" id="bestiary-btn-state">0/73</span>
-        </button>
-        <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
-          <span>Supreme Brainrot Mode</span>
-          <span class="brainrot-state" id="brainrot-state">Off</span>
-        </button>
-        <button class="btn-menu-secondary btn-brainrot" id="btn-hunter" type="button" aria-pressed="false">
-          <span>Play as a Bot</span>
-          <span class="brainrot-state" id="hunter-state">Off</span>
-        </button>
-        <button class="btn-menu-secondary" id="btn-developer" type="button">Developer</button>
-        <button class="btn-menu-secondary" id="btn-quit-game" type="button">Quit</button>
+        <div class="menu-row-split">
+          <button class="btn-menu-primary" id="btn-solo" type="button">Solo</button>
+          <button class="btn-menu-primary" id="btn-host-room" type="button">Host Room</button>
+        </div>
+        <div class="menu-row-split">
+          <button class="btn-menu-secondary" id="btn-join-room" type="button">Join Room</button>
+          <button class="btn-menu-secondary btn-brainrot" id="btn-character" type="button">
+            <span>Character</span>
+            <span class="brainrot-state" id="char-btn-points">0 pts</span>
+          </button>
+        </div>
+        <div class="menu-row-split">
+          <button class="btn-menu-secondary btn-brainrot" id="btn-map" type="button">
+            <span>Map</span>
+            <span class="brainrot-state" id="map-btn-state">Random</span>
+          </button>
+          <button class="btn-menu-secondary btn-brainrot" id="btn-bestiary" type="button">
+            <span>Bestiary</span>
+            <span class="brainrot-state" id="bestiary-btn-state">0/73</span>
+          </button>
+        </div>
+        <div class="menu-row-split">
+          <button class="btn-menu-secondary btn-brainrot" id="btn-brainrot" type="button" aria-pressed="false">
+            <span>Supreme Brainrot Mode</span>
+            <span class="brainrot-state" id="brainrot-state">Off</span>
+          </button>
+          <button class="btn-menu-secondary btn-brainrot" id="btn-hunter" type="button" aria-pressed="false">
+            <span>Play as a Bot</span>
+            <span class="brainrot-state" id="hunter-state">Off</span>
+          </button>
+        </div>
+        <div class="menu-row-split">
+          <button class="btn-menu-secondary" id="btn-developer" type="button">Developer</button>
+          <button class="btn-menu-secondary" id="btn-quit-game" type="button">Quit</button>
+        </div>
       </div>
       <div class="menu-actions menu-net-panel" id="menu-net-panel" hidden>
         <div class="menu-net-title" id="menu-net-title">Host a Room</div>
