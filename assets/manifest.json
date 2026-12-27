@@ -364,6 +364,11 @@
       "id": "nextbot_walter_white.webp",
       "name": "Nextbot Walter White",
       "file": "nextbot_walter_white.webp"
+    },
+    {
+      "id": "nextbot_werewolf.webp",
+      "name": "Nextbot Werewolf",
+      "file": "nextbot_werewolf.webp"
     }
   ],
   "audio": [
@@ -731,6 +736,11 @@
       "id": "nextbot_walter_white.mp3",
       "name": "Nextbot Walter White",
       "file": "nextbot_walter_white.mp3"
+    },
+    {
+      "id": "nextbot_werewolf.mp3",
+      "name": "Nextbot Werewolf",
+      "file": "nextbot_werewolf.mp3"
     }
   ]
 }
