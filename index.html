@@ -288,6 +288,10 @@
       box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.85), 0 0 12px rgba(185, 28, 28, 0.35);
     }
 
+    .bot-pick-tile.locked {
+      cursor: not-allowed;
+    }
+
     .bestiary-count {
       text-align: center;
       font-size: 12px;
@@ -15209,7 +15213,9 @@ _buildVenatorHangar() {
       return raw.replace(/^nextbot\s+/i, '').trim() || raw || 'Face';
     };
 
-    const selectedBotId = () => (chosenBotId && MediaLibrary.find('bots', chosenBotId) ? chosenBotId : null);
+    // A bot can only be picked as your chaser once you have encountered
+    // it (bestiary) — same rule as the shirt prints (Brian, Dec 27, 2026).
+    const selectedBotId = () => (chosenBotId && MediaLibrary.find('bots', chosenBotId) && bestiarySeen.has(chosenBotId) ? chosenBotId : null);
 
     const syncBotPickSummary = () => {
       const id = selectedBotId();
@@ -15238,12 +15244,13 @@ _buildVenatorHangar() {
     const fillBotPicker = () => {
       if (!botPickGrid) return;
       botPickGrid.replaceChildren();
-      const addTile = (id, label, url) => {
+      const addTile = (id, label, url, locked = false) => {
         const tile = document.createElement('button');
         tile.type = 'button';
-        tile.className = 'bot-pick-tile';
+        tile.className = 'bot-pick-tile' + (locked ? ' bestiary-unseen locked' : '');
         tile.dataset.id = id;
         tile.setAttribute('aria-pressed', 'false');
+        if (locked) tile.disabled = true;
         if (url) {
           const img = document.createElement('img');
           img.alt = label;
@@ -15263,7 +15270,10 @@ _buildVenatorHangar() {
         botPickGrid.appendChild(tile);
       };
       addTile('', 'Random', '');
-      for (const bot of MediaLibrary.bots) addTile(bot.id, botFaceLabel(bot), bot.url);
+      for (const bot of MediaLibrary.bots) {
+        const seen = bestiarySeen.has(bot.id);
+        addTile(bot.id, seen ? botFaceLabel(bot) : '???', bot.url, !seen);
+      }
       if (chosenBotId && !MediaLibrary.find('bots', chosenBotId)) chosenBotId = null;
       syncBotPickSummary();
     };
@@ -15294,6 +15304,7 @@ _buildVenatorHangar() {
       stopCharPreview();
       if (isMap) { syncMapUI(); startMapPreview(); return; }
       stopMapPreview();
+      if (isBots) fillBotPicker();
       if (isBots || isDev) return;
       if (!isNet) return;
       menuNetMode = which;
@@ -15438,7 +15449,7 @@ _buildVenatorHangar() {
       }, { passive: false });
       botPickGrid.addEventListener('click', (e) => {
         const tile = e.target.closest('.bot-pick-tile');
-        if (!tile || !botPickGrid.contains(tile)) return;
+        if (!tile || tile.disabled || !botPickGrid.contains(tile)) return;
         chosenBotId = tile.dataset.id || null;
         syncBotPickSummary();
         revealChosenBot();
@@ -16631,16 +16642,23 @@ _buildVenatorHangar() {
     const fillShirtGrid = () => {
       const grid = document.getElementById('cos-shirt-grid');
       if (!grid) return;
-      const sig = `${MediaLibrary.bots.length}`;
+      // A shirt print unlocks only once that bot has been encountered
+      // (bestiary) — an equipped print for an unseen bot is cleared.
+      if (COSMETICS.equipped.shirt && !bestiarySeen.has(COSMETICS.equipped.shirt)) {
+        COSMETICS.equipped.shirt = null;
+        COSMETICS.save();
+      }
+      const sig = `${MediaLibrary.bots.length}|${bestiarySeen.size}`;
       if (grid._sig !== sig) {
         grid._sig = sig;
         grid.replaceChildren();
-        const addTile = (id, label, url) => {
+        const addTile = (id, label, url, locked = false) => {
           const tile = document.createElement('button');
           tile.type = 'button';
-          tile.className = 'bot-pick-tile';
+          tile.className = 'bot-pick-tile' + (locked ? ' bestiary-unseen locked' : '');
           tile.dataset.shirt = id;
           tile.setAttribute('aria-pressed', 'false');
+          if (locked) tile.disabled = true;
           if (url) {
             const img = document.createElement('img');
             img.alt = label;
@@ -16660,7 +16678,10 @@ _buildVenatorHangar() {
           grid.appendChild(tile);
         };
         addTile('', 'None', '');
-        for (const b of MediaLibrary.bots) addTile(b.id, botFaceLabel(b), b.url);
+        for (const b of MediaLibrary.bots) {
+          const seen = bestiarySeen.has(b.id);
+          addTile(b.id, seen ? botFaceLabel(b) : '???', b.url, !seen);
+        }
       }
       const current = COSMETICS.equipped.shirt || '';
       for (const tile of grid.querySelectorAll('.bot-pick-tile')) {
@@ -16737,7 +16758,7 @@ _buildVenatorHangar() {
       const shirtGrid = document.getElementById('cos-shirt-grid');
       if (shirtGrid) shirtGrid.addEventListener('click', (e) => {
         const tile = e.target.closest('.bot-pick-tile');
-        if (!tile) return;
+        if (!tile || tile.disabled) return;
         COSMETICS.equipped.shirt = tile.dataset.shirt || null;
         COSMETICS.save();
         applyLocalCosmetics();
