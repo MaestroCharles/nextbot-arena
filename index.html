@@ -180,6 +180,45 @@
       margin-left: 7px;
     }
 
+    #top-best-time .top-sep {
+      margin: 0 2px 0 9px;
+      opacity: 0.55;
+    }
+
+    /* Score tracker (top-left) */
+    #score-tracker {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 26;
+      pointer-events: none;
+      padding: 5px 12px;
+      border-radius: 1px;
+      background: rgba(7, 7, 9, 0.72);
+      border-top: 1px solid rgba(168, 156, 138, 0.14);
+      border-bottom: 1px solid rgba(168, 156, 138, 0.32);
+      font-family: var(--font-body);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-ash);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      display: none;
+    }
+
+    #score-tracker .score-val {
+      color: #c29b59;
+      font-size: 13px;
+      margin-left: 7px;
+      letter-spacing: 0.08em;
+    }
+
+    body.in-main-menu #score-tracker {
+      display: none !important;
+    }
+
     /* Floating points popup (close calls, taunts, kills) */
     #score-pop {
       position: fixed;
@@ -2154,7 +2193,7 @@
           <button class="char-up" id="up-power" type="button">Upgrade · <span id="cost-power">3 pts</span></button>
         </div>
         <button class="char-respec" id="char-respec" type="button">Respec (free)</button>
-        <p class="char-note">Points are earned on Freaky Mode only: +1 at 1 min survived, +2 at 2 min, +3 at 3 min, and so on. Each level = +5%.</p>
+        <p class="char-note">Points are earned on Freaky Mode only: +1 at 1 min survived, +2 at 2 min, +3 at 3 min, and so on. You also earn +1 improvement point for every 5,000 points you score in a round, on any difficulty. Each level = +5%.</p>
         <div class="char-row">
           <span class="char-stat">Cape</span>
         </div>
@@ -2360,7 +2399,7 @@
   <div id="danger-vignette"></div>
 
   <!-- Longest Survived Top Readout -->
-  <div id="top-best-time">Longest Survived (<span id="top-best-diff">Chiller</span>):<span class="best-val" id="top-best-val">0.0s</span></div>
+  <div id="top-best-time">Time:<span class="best-val" id="top-cur-val">0:00</span><span class="top-sep">·</span>Longest Survived (<span id="top-best-diff">Chiller</span>):<span class="best-val" id="top-best-val">0.0s</span></div>
 
   <!-- Active Power-Up Buff Indicators -->
   <div id="buff-hud"></div>
@@ -2484,6 +2523,7 @@
   <div id="crosshair"></div>
   <canvas id="minimap" width="352" height="352"></canvas>
   <div id="round-clock">Time<span class="clock-val" id="round-clock-val">0:00</span> · Score<span class="score-val" id="round-score-val">0</span></div>
+  <div id="score-tracker">Score<span class="score-val" id="score-tracker-val">0</span></div>
   <div id="score-pop"></div>
 
   <!-- Bottom Controls Legend (Hidden by default, toggle with C) -->
@@ -13340,13 +13380,16 @@ _buildVenatorHangar() {
     const resetScore = () => {
       SCORE = { points: 0, closeCalls: 0, bestCombo: 0, combo: 0, comboTimer: 0, closeCallCd: 0, pickups: 0, taunts: 0, kills: 0, distance: 0 };
       _scoreLastT = 0;
+      _impBanked = 0;
     };
     let _scoreLastT = 0;
-    let slowmoT = 0;
+    let _impBanked = 0;
     const scorePopEl = document.getElementById('score-pop');
     const roundClockEl = document.getElementById('round-clock');
     const roundClockValEl = document.getElementById('round-clock-val');
     const roundScoreValEl = document.getElementById('round-score-val');
+    const scoreTrackerEl = document.getElementById('score-tracker');
+    const scoreTrackerValEl = document.getElementById('score-tracker-val');
     const showScorePop = (text) => {
       if (!scorePopEl) return;
       scorePopEl.textContent = text;
@@ -13358,6 +13401,23 @@ _buildVenatorHangar() {
       if (!SCORE || !(n > 0)) return;
       SCORE.points += n;
       if (label) showScorePop(`+${n} ${label}`);
+      convertScoreToProg();
+    };
+    // Every 5,000 points scored in a round banks +1 improvement point
+    // (Brian, Dec 27, 2026). Applies in any mode where score accrues;
+    // the hunter earns no progression, per the Play as Bot rules.
+    const convertScoreToProg = () => {
+      if (!SCORE) return;
+      if (typeof iAmHunter === 'function' && iAmHunter()) return;
+      const earned = Math.floor(SCORE.points / 5000);
+      if (earned > _impBanked) {
+        const gain = earned - _impBanked;
+        _impBanked = earned;
+        PROG.points += gain;
+        PROG.save();
+        showBanner(`+${gain} Improvement Point${gain === 1 ? '' : 's'} — ${(earned * 5000).toLocaleString('en-US')} points scored!`, 2200);
+        refreshCharMenu();
+      }
     };
     // --- Per-map personal bests ---
     const MAP_NAMES = { castle: 'Haunted Castle', cathedral: 'Shattered Cathedral', hollow: 'Hollow Lane', backrooms: 'The Backrooms', garage: 'Parking Garage', skatepark: 'Super Skate Park', base: 'Military Base', hospital: 'Hospital', colosseum: 'Colosseum', venator: 'Venator Hangar' };
@@ -13494,6 +13554,7 @@ _buildVenatorHangar() {
     const bannerEl = document.getElementById('banner-toast');
     const vignetteEl = document.getElementById('danger-vignette');
     const topBestVal = document.getElementById('top-best-val');
+    const topCurVal = document.getElementById('top-cur-val');
     const startOverlay = document.getElementById('start-overlay');
     const btnStartGame = document.getElementById('btn-start-game');
     const countdownBadge = document.getElementById('countdown-badge');
@@ -17913,7 +17974,6 @@ _buildVenatorHangar() {
       requestAnimationFrame(animate);
 
       let dt = Math.min(clock.getDelta(), 0.05);
-      if (slowmoT > 0) { slowmoT -= dt; dt *= 0.45; } // close-call slow-mo
       const isHost = NET.mode === 'host';
       const isGuest = NET.mode === 'guest';
 
@@ -18127,13 +18187,14 @@ _buildVenatorHangar() {
 
         // Score accrual (survival ticks + distance) and close-call
         // detection: a bot inside 3.4m that has not caught you (catch is
-        // 1.15m) banks 50 x combo, with a heartbeat and a breath of slow-mo.
+        // 1.15m) banks 50 x combo, with a heartbeat.
         if (gamePhase === 'ACTIVE' && !isGameOver && SCORE && !NET.spectating && !iAmHunter()) {
           const dT = survivalTime - _scoreLastT;
           if (dT > 0) {
             SCORE.points += dT * 10;
             SCORE.distance += Math.hypot(controller.velocity.x, controller.velocity.z) * dT;
             _scoreLastT = survivalTime;
+            convertScoreToProg();
           }
           if (SCORE.comboTimer > 0) { SCORE.comboTimer -= dt; if (SCORE.comboTimer <= 0) SCORE.combo = 0; }
           if (SCORE.closeCallCd > 0) SCORE.closeCallCd -= dt;
@@ -18145,7 +18206,6 @@ _buildVenatorHangar() {
             SCORE.closeCallCd = 1.6;
             awardPoints(50 * SCORE.combo, SCORE.combo > 1 ? `CLOSE CALL x${SCORE.combo}` : 'CLOSE CALL');
             chaseAudio.playHeartbeat();
-            slowmoT = 0.22;
           }
         }
 
@@ -18191,6 +18251,9 @@ _buildVenatorHangar() {
             if (roundClockEl) roundClockEl.style.display = (!inMainMenu && gamePhase !== 'PRE_START') ? 'block' : 'none';
             if (roundClockValEl) roundClockValEl.textContent = fmtClock(survivalTime);
             if (roundScoreValEl) roundScoreValEl.textContent = `${Math.floor(SCORE ? SCORE.points : 0)}`;
+            if (topCurVal) topCurVal.textContent = fmtClock(survivalTime);
+            if (scoreTrackerEl) scoreTrackerEl.style.display = (!inMainMenu && gamePhase !== 'PRE_START') ? 'block' : 'none';
+            if (scoreTrackerValEl) scoreTrackerValEl.textContent = `${Math.floor(SCORE ? SCORE.points : 0)}`;
             botStatBest.textContent = `${bestSurvivalTime.toFixed(1)}s`;
             botStatCaught.textContent = `${timesCaught}`;
             topBestVal.textContent = `${bestSurvivalTime.toFixed(1)}s`;
