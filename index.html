@@ -1263,6 +1263,45 @@
       top: 108px;
     }
 
+    /* Exposure Indicator (anti-perch countdown, Brian, Dec 27, 2026) */
+    #exposure-hud {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 26;
+      pointer-events: none;
+      min-width: 230px;
+      padding: 7px 12px 8px;
+      border-radius: 1px;
+      background: var(--bg-panel);
+      border: 1px solid rgba(185, 28, 28, 0.8);
+      border-left: 2px solid #ef4444;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72), 0 0 18px rgba(220, 38, 38, 0.4);
+      font-family: var(--font-body);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #fecaca;
+      display: none;
+      text-align: center;
+    }
+
+    #exposure-hud.active {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    #exposure-time {
+      color: #ef4444;
+      font-weight: 700;
+    }
+
+    body.is-mobile #exposure-hud {
+      top: 150px;
+    }
+
     /* Shotgun Crosshair (center-screen, shown only while the shotgun is held) */
     #crosshair {
       position: fixed;
@@ -1833,6 +1872,7 @@
     body.in-main-menu #dash-hud,
     body.in-main-menu #shotgun-hud,
     body.in-main-menu #golden-immunity-hud,
+    body.in-main-menu #exposure-hud,
     body.in-main-menu #crosshair,
     body.in-main-menu #hud-bottom,
     body.in-main-menu #mobile-controls {
@@ -2562,6 +2602,12 @@
   <div id="golden-immunity-hud">
     <span>⭐ GOLDEN IMMUNITY</span>
     <span id="golden-immunity-time">30s</span>
+  </div>
+
+  <!-- Exposure Indicator (anti-perch countdown) -->
+  <div id="exposure-hud">
+    <span>⚠ EXPOSED — GET TO REACHABLE GROUND</span>
+    <span id="exposure-time">10s</span>
   </div>
 
   <!-- Shotgun Crosshair (visible only while held) -->
@@ -14284,6 +14330,97 @@ _buildVenatorHangar() {
       showBanner('+1 Improvement Point — golden nextbot down!', 2600, true);
     };
 
+    // ===== EXPOSURE (anti-perch) — Brian, Dec 27, 2026 =====
+    // Detection: the bots navigate on a nav graph. A player is reachable
+    // only if the nav node nearest them sits at their height (within
+    // 0.9m vertically) AND the nearest bot's A* route actually ends at
+    // that node — the search silently falls back to the closest node it
+    // CAN reach, so a path ending anywhere else means off-network. On a
+    // pillar top the nearest node is the ground at its base, metres
+    // below the player, which fails the height test. After a 4s grace,
+    // a 10s countdown runs (survival points pause); if it expires the
+    // player is caught. Solo and the host run the check; guests get
+    // their countdown relayed by the host.
+    const EXPOSURE_GRACE_SEC = 4;
+    const EXPOSURE_LIMIT_SEC = 10;
+    const exposureMap = new Map(); // playerId -> continuous unreachable seconds
+    let selfExposed = false;
+    const exposureHudEl = document.getElementById('exposure-hud');
+    const exposureTimeEl = document.getElementById('exposure-time');
+    const showExposureHud = (sec) => {
+      selfExposed = true;
+      if (exposureTimeEl) exposureTimeEl.textContent = `${Math.max(0, Math.ceil(sec))}s`;
+      if (exposureHudEl) exposureHudEl.classList.add('active');
+    };
+    const hideExposureHud = () => {
+      selfExposed = false;
+      if (exposureHudEl) exposureHudEl.classList.remove('active');
+    };
+    const resetExposure = () => { exposureMap.clear(); hideExposureHud(); };
+
+    const botCanReach = (pos) => {
+      const goalNode = navGraph.findNearestNode(pos, { groundedElevated: pos.y > 0.75 });
+      if (!goalNode) return true; // no graph: never punish
+      let src = null;
+      let srcD = Infinity;
+      for (const b of [chaser, ...secondaryChasers]) {
+        if (!b || b._dead) continue;
+        const d = b.position.distanceToSquared(pos);
+        if (d < srcD) { srcD = d; src = b; }
+      }
+      if (!src) return true; // no active bot: no pressure
+      const { path } = navGraph.findBestPath(src.position, pos);
+      if (!path || !path.length) return false;
+      const end = path[path.length - 1].node;
+      if (end === goalNode) return Math.abs(goalNode.pos.y - pos.y) <= 0.9;
+      return end.pos.distanceTo(pos) <= 1.2;
+    };
+
+    const updateExposure = (step) => {
+      const isHostMode = NET.mode === 'host';
+      const isSoloMode = NET.mode === 'solo' || (!isHostMode && NET.mode !== 'guest');
+      if (!isHostMode && !isSoloMode) return; // guests: host is authoritative
+      if (gamePhase !== 'ACTIVE' || isGameOver || !botSpawned || !BOT_CONFIG.active || HUNTER.active || goldenImmunityActive()) {
+        if (exposureMap.size) { exposureMap.clear(); hideExposureHud(); }
+        return;
+      }
+      const targets = isHostMode
+        ? collectAliveTargets().map((t) => ({ id: t.id, pos: t.pos, grounded: t.id === NET.myId ? controller.grounded : true }))
+        : (NET.spectating ? [] : [{ id: NET.myId, pos: controller.position, grounded: controller.grounded }]);
+      const aliveIds = new Set(targets.map((t) => t.id));
+      for (const id of [...exposureMap.keys()]) if (!aliveIds.has(id)) exposureMap.delete(id);
+      for (const t of targets) {
+        const bad = exposureMap.get(t.id) || 0;
+        if (!t.grounded || botCanReach(t.pos)) {
+          if (bad > EXPOSURE_GRACE_SEC) {
+            if (t.id === NET.myId) hideExposureHud();
+            else if (isHostMode) broadcast({ t: 'ev', k: 'exposure', id: t.id, sec: 0 });
+          }
+          exposureMap.delete(t.id);
+          continue;
+        }
+        const next = bad + step;
+        exposureMap.set(t.id, next);
+        if (next <= EXPOSURE_GRACE_SEC) continue;
+        const remaining = EXPOSURE_GRACE_SEC + EXPOSURE_LIMIT_SEC - next;
+        if (remaining <= 0) {
+          exposureMap.delete(t.id);
+          if (isSoloMode) {
+            hideExposureHud();
+            showBanner('EXPOSED — caught!', 2600, true);
+            triggerGameOver();
+          } else {
+            if (t.id === NET.myId) hideExposureHud();
+            markCaught(t.id);
+          }
+          continue;
+        }
+        if (t.id === NET.myId) showExposureHud(remaining);
+        else if (isHostMode) broadcast({ t: 'ev', k: 'exposure', id: t.id, sec: Math.ceil(remaining) });
+      }
+    };
+    let exposureTick = 0;
+
     const applyBotKill = (bot) => {
       if (!bot || bot._dead) return -1;
       particles.spawn(bot.position, 16, 0.85, 2.6, 0xef4444);
@@ -15742,6 +15879,7 @@ _buildVenatorHangar() {
 
     const restartRound = () => {
       isGameOver = false;
+      resetExposure();
       gamePhase = 'PRE_START';
       countdownTimer = 0;
       lastCountdownSec = 6;
@@ -17945,6 +18083,13 @@ _buildVenatorHangar() {
           // The host validated your golden kill — the point is yours.
           grantGoldenPoint();
           break;
+        case 'exposure':
+          // Host-run anti-perch countdown for this guest (sec 0 = clear).
+          if (msg.id === NET.myId) {
+            if (msg.sec > 0) showExposureHud(msg.sec);
+            else hideExposureHud();
+          }
+          break;
         case 'caught':
           if (typeof msg.id === 'string') onPlayerCaught(msg.id);
           break;
@@ -18271,14 +18416,19 @@ _buildVenatorHangar() {
           }
         }
 
+        exposureTick -= dt;
+        if (exposureTick <= 0) { exposureTick = 0.5; updateExposure(0.5); }
+
         // Score accrual (survival ticks + distance) and close-call
         // detection: a bot inside 3.4m that has not caught you (catch is
         // 1.15m) banks 50 x combo, with a heartbeat.
         if (gamePhase === 'ACTIVE' && !isGameOver && SCORE && !NET.spectating && !iAmHunter()) {
           const dT = survivalTime - _scoreLastT;
           if (dT > 0) {
-            SCORE.points += dT * 10;
-            SCORE.distance += Math.hypot(controller.velocity.x, controller.velocity.z) * dT;
+            if (!selfExposed) {
+              SCORE.points += dT * 10;
+              SCORE.distance += Math.hypot(controller.velocity.x, controller.velocity.z) * dT;
+            }
             _scoreLastT = survivalTime;
             convertScoreToProg();
           }
