@@ -14272,6 +14272,18 @@ _buildVenatorHangar() {
       }
     };
 
+    // A golden shotgun kill ALSO pays the shooter 1 improvement point
+    // (Brian, Dec 27, 2026) — on top of the immunity everyone gets. The
+    // point is personal, so it is granted at the fire sites (and relayed
+    // by the host to a guest shooter), never in the shared kill funnel.
+    const grantGoldenPoint = () => {
+      if (iAmHunter()) return;
+      PROG.points += 1;
+      PROG.save();
+      refreshCharMenu();
+      showBanner('+1 Improvement Point — golden nextbot down!', 2600, true);
+    };
+
     const applyBotKill = (bot) => {
       if (!bot || bot._dead) return -1;
       particles.spawn(bot.position, 16, 0.85, 2.6, 0xef4444);
@@ -14399,9 +14411,12 @@ _buildVenatorHangar() {
         // Host stays authoritative: it validates the claim & executes the kill
         safeSend(NET.hostConn, { t: 'sgfire', bot: hitIdx });
       } else if (hitIdx >= 0) {
+        const hitBot = [chaser, ...secondaryChasers][hitIdx];
+        const wasGolden = Boolean(hitBot && hitBot.isGolden);
         applyBotKillByIndex(hitIdx, true);
         if (SCORE) { SCORE.kills++; awardPoints(150, 'BOT DOWN'); }
-        showBanner('Nextbot destroyed', 2000, true);
+        if (wasGolden) grantGoldenPoint();
+        else showBanner('Nextbot destroyed', 2000, true);
       }
     };
 
@@ -17535,7 +17550,12 @@ _buildVenatorHangar() {
           const dy = p.state.y - bot.position.y;
           const dz = p.state.z - bot.position.z;
           if (dx * dx + dy * dy + dz * dz <= 15 * 15) {
+            const wasGolden = Boolean(bot.isGolden);
             applyBotKillByIndex(msg.bot | 0, true);
+            if (wasGolden) {
+              const g = NET.guests.get(id);
+              if (g && g.conn) safeSend(g.conn, { t: 'ev', k: 'golden_point' });
+            }
             showBanner('A Nextbot was destroyed', 2000, true);
           }
         }
@@ -17920,6 +17940,10 @@ _buildVenatorHangar() {
         case 'golden_immunity':
           // Host-authoritative grant/refresh of the golden-kill reward.
           grantGoldenImmunity(false);
+          break;
+        case 'golden_point':
+          // The host validated your golden kill — the point is yours.
+          grantGoldenPoint();
           break;
         case 'caught':
           if (typeof msg.id === 'string') onPlayerCaught(msg.id);
